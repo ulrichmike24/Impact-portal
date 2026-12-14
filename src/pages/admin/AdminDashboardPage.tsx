@@ -17,6 +17,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import {
   fetchAdminOverviewData,
   adminSetAccountStatus,
+  adminVerifyUser,
   adminModerateEntity,
   adminReviewVerification,
   adminResolveReport,
@@ -142,6 +143,62 @@ export const AdminDashboardPage: React.FC<{
           lang,
           'Impossible de modifier le statut de ce compte.',
           'Unable to update account status.',
+        ),
+      });
+    }
+  };
+
+  const handleToggleUserVerification = async (u: UserAccount) => {
+    if (!firebaseUser) return;
+    setFeedback(null);
+    const nextVerified = !u.adminVerified;
+    try {
+      const ownedProfileIds = profiles.filter((p) => p.ownerUid === u.uid).map((p) => p.profileId);
+      const ownedCompanyIds = companies.filter((c) => c.ownerUid === u.uid).map((c) => c.companyId);
+      await adminVerifyUser({
+        actorUid: firebaseUser.uid,
+        user: u,
+        verified: nextVerified,
+        profileIds: ownedProfileIds,
+        companyIds: ownedCompanyIds,
+        pendingVerificationRequests: verifications,
+      });
+      setUsers((prev) =>
+        prev.map((item) => (item.uid === u.uid ? { ...item, adminVerified: nextVerified } : item)),
+      );
+      if (nextVerified) {
+        setProfiles((prev) =>
+          prev.map((p) => (p.ownerUid === u.uid ? { ...p, verified: true } : p)),
+        );
+        setCompanies((prev) =>
+          prev.map((c) => (c.ownerUid === u.uid ? { ...c, verified: true } : c)),
+        );
+        setVerifications((prev) =>
+          prev.map((req) =>
+            req.ownerUid === u.uid && req.status === 'pending'
+              ? { ...req, status: 'approved', reviewedBy: firebaseUser.uid }
+              : req,
+          ),
+        );
+      }
+      setFeedback({
+        type: 'success',
+        text: nextVerified
+          ? lang === 'fr'
+            ? `${u.firstName} ${u.lastName} est maintenant vérifié(e) et peut envoyer et recevoir des messages.`
+            : `${u.firstName} ${u.lastName} is now verified and can send and receive messages.`
+          : lang === 'fr'
+          ? `Vérification manuelle retirée pour ${u.firstName} ${u.lastName}.`
+          : `Manual verification removed for ${u.firstName} ${u.lastName}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: getUserErrorMessage(
+          err,
+          lang,
+          'Impossible de mettre à jour la vérification de cet utilisateur.',
+          'Unable to update user verification.',
         ),
       });
     }
@@ -524,46 +581,88 @@ export const AdminDashboardPage: React.FC<{
                   <th className="py-3 px-4 whitespace-nowrap">{lang === 'fr' ? 'Nom' : 'Name'}</th>
                   <th className="py-3 px-4 whitespace-nowrap">{t.auth.email}</th>
                   <th className="py-3 px-4 whitespace-nowrap">{lang === 'fr' ? 'Profils' : 'Types'}</th>
+                  <th className="py-3 px-4 whitespace-nowrap">{lang === 'fr' ? 'Vérification' : 'Verification'}</th>
                   <th className="py-3 px-4 whitespace-nowrap">{t.common.status}</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">{t.common.actions}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {filteredUsers.map((u) => (
-                  <tr key={u.uid}>
-                    <td className="py-3 px-4 font-semibold text-[#0F172A] whitespace-nowrap">
-                      {u.firstName} {u.lastName}
-                    </td>
-                    <td className="py-3 px-4 text-slate-800 whitespace-nowrap">{u.email}</td>
-                    <td className="py-3 px-4 text-xs text-slate-700">
-                      {(u.profileTypes || []).join(', ')}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
-                      <span
-                        className={
-                          u.accountStatus === 'suspended' ? 'text-red-700' : 'text-emerald-700'
-                        }
-                      >
-                        {u.accountStatus}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleUserStatus(u)}
-                        className="px-3 py-1.5 text-xs font-semibold border border-slate-300 text-slate-800 rounded-lg hover:bg-slate-50"
-                      >
-                        {u.accountStatus === 'suspended'
-                          ? lang === 'fr'
-                            ? 'Réactiver'
-                            : 'Reactivate'
-                          : lang === 'fr'
-                          ? 'Suspendre'
-                          : 'Suspend'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {filteredUsers.map((u) => {
+                  const isUserVerified = Boolean(
+                    u.adminVerified ||
+                      profiles.some((p) => p.ownerUid === u.uid && p.verified) ||
+                      companies.some((c) => c.ownerUid === u.uid && c.verified),
+                  );
+                  return (
+                    <tr key={u.uid}>
+                      <td className="py-3 px-4 font-semibold text-[#0F172A] whitespace-nowrap">
+                        {u.firstName} {u.lastName}
+                      </td>
+                      <td className="py-3 px-4 text-slate-800 whitespace-nowrap">{u.email}</td>
+                      <td className="py-3 px-4 text-xs text-slate-700">
+                        {(u.profileTypes || []).join(', ')}
+                      </td>
+                      <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
+                        <span
+                          className={
+                            isUserVerified ? 'text-[#1D4ED8]' : 'text-amber-700'
+                          }
+                        >
+                          {isUserVerified
+                            ? lang === 'fr'
+                              ? 'Vérifié'
+                              : 'Verified'
+                            : lang === 'fr'
+                            ? 'En attente'
+                            : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
+                        <span
+                          className={
+                            u.accountStatus === 'suspended' ? 'text-red-700' : 'text-emerald-700'
+                          }
+                        >
+                          {u.accountStatus}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleUserVerification(u)}
+                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                              u.adminVerified
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                : 'border-[#2563EB] bg-[#2563EB] text-white hover:bg-[#1d4ed8]'
+                            }`}
+                          >
+                            {u.adminVerified
+                              ? lang === 'fr'
+                                ? 'Vérifié ✓'
+                                : 'Verified ✓'
+                              : lang === 'fr'
+                              ? 'Vérifier le compte'
+                              : 'Verify account'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleUserStatus(u)}
+                            className="px-3 py-1.5 text-xs font-semibold border border-slate-300 text-slate-800 rounded-lg hover:bg-slate-50"
+                          >
+                            {u.accountStatus === 'suspended'
+                              ? lang === 'fr'
+                                ? 'Réactiver'
+                                : 'Reactivate'
+                              : lang === 'fr'
+                              ? 'Suspendre'
+                              : 'Suspend'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -757,6 +856,42 @@ export const AdminDashboardPage: React.FC<{
                     )}
                   </div>
                 ))
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <h2 className="text-xl font-display font-bold text-[#142B4A]">
+              {lang === 'fr' ? 'Comptes utilisateurs en attente de vérification' : 'User Accounts Pending Verification'}
+            </h2>
+            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
+              {users.filter((u) => !u.adminVerified && u.accountStatus !== 'suspended').length === 0 ? (
+                <div className="p-5 sm:p-6 text-sm text-slate-700">
+                  {lang === 'fr' ? 'Tous les comptes actifs sont déjà vérifiés.' : 'All active accounts are verified.'}
+                </div>
+              ) : (
+                users
+                  .filter((u) => !u.adminVerified && u.accountStatus !== 'suspended')
+                  .map((u) => (
+                    <div key={u.uid} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="font-semibold text-sm text-[#0F172A]">
+                          {u.firstName} {u.lastName}
+                        </div>
+                        <div className="text-xs text-slate-700 mt-0.5">
+                          {u.email} · {(u.profileTypes || []).join(', ')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleUserVerification(u)}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1d4ed8] text-white rounded-lg"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {lang === 'fr' ? 'Vérifier ce compte' : 'Verify this account'}
+                      </button>
+                    </div>
+                  ))
               )}
             </div>
           </div>

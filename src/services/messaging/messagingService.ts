@@ -4,12 +4,14 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import { createNotification } from '../jobs/jobService';
@@ -20,7 +22,21 @@ import type {
   InquiryType,
 } from '../../types/domain';
 import { generateId } from '../../utils/helpers';
-import { ConflictException } from '../../utils/exceptions';
+import { ConflictException, ValidationException } from '../../utils/exceptions';
+
+const FIRESTORE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function assertValidUid(uid: string, fieldLabel: string): string {
+  const trimmed = (uid || '').trim();
+  if (!FIRESTORE_ID_REGEX.test(trimmed)) {
+    throw new ValidationException(
+      'INVALID_PARTICIPANT_UID',
+      `Identifiant participant invalide (${fieldLabel}).`,
+      `Invalid participant identifier (${fieldLabel}).`,
+    );
+  }
+  return trimmed;
+}
 
 export function buildConversationId(
   uidA: string,
@@ -69,29 +85,95 @@ export function getCounterpartyName(conv: Conversation, uid: string): string {
   return conv.senderUid === uid ? conv.recipientName : conv.senderName;
 }
 
+function mergeAndSortConversations(
+  asSenderMap: Map<string, Conversation>,
+  asRecipientMap: Map<string, Conversation>,
+): Conversation[] {
+  const merged = new Map<string, Conversation>();
+  asSenderMap.forEach((value, key) => merged.set(key, value));
+  asRecipientMap.forEach((value, key) => merged.set(key, value));
+  return Array.from(merged.values()).sort(
+    (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt),
+  );
+}
+
 export async function fetchMyConversations(uid: string): Promise<Conversation[]> {
+  const safeUid = assertValidUid(uid, 'uid');
   try {
     const [asSenderSnap, asRecipientSnap] = await Promise.all([
-      getDocs(query(collection(db, 'conversations'), where('senderUid', '==', uid), limit(50))),
-      getDocs(query(collection(db, 'conversations'), where('recipientUid', '==', uid), limit(50))),
+      getDocs(query(collection(db, 'conversations'), where('senderUid', '==', safeUid), limit(50))),
+      getDocs(query(collection(db, 'conversations'), where('recipientUid', '==', safeUid), limit(50))),
     ]);
 
-    const merged = new Map<string, Conversation>();
+    const asSenderMap = new Map<string, Conversation>();
     asSenderSnap.docs.forEach((d) => {
       const data = d.data() as Conversation;
-      merged.set(data.conversationId, data);
+      asSenderMap.set(data.conversationId, data);
     });
+    const asRecipientMap = new Map<string, Conversation>();
     asRecipientSnap.docs.forEach((d) => {
       const data = d.data() as Conversation;
-      merged.set(data.conversationId, data);
+      asRecipientMap.set(data.conversationId, data);
     });
 
-    return Array.from(merged.values()).sort(
-      (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt),
-    );
+    return mergeAndSortConversations(asSenderMap, asRecipientMap);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'conversations');
   }
+}
+
+export function subscribeMyConversations(
+  uid: string,
+  onUpdate: (conversations: Conversation[]) => void,
+  onError?: (error: unknown) => void,
+): Unsubscribe {
+  const safeUid = assertValidUid(uid, 'uid');
+  const asSenderMap = new Map<string, Conversation>();
+  const asRecipientMap = new Map<string, Conversation>();
+  let senderLoaded = false;
+  let recipientLoaded = false;
+
+  const emit = () => {
+    if (!senderLoaded && !recipientLoaded) return;
+    onUpdate(mergeAndSortConversations(asSenderMap, asRecipientMap));
+  };
+
+  const unsubSender = onSnapshot(
+    query(collection(db, 'conversations'), where('senderUid', '==', safeUid), limit(50)),
+    (snap) => {
+      asSenderMap.clear();
+      snap.docs.forEach((d) => {
+        const data = d.data() as Conversation;
+        asSenderMap.set(data.conversationId, data);
+      });
+      senderLoaded = true;
+      emit();
+    },
+    (error) => {
+      if (onError) onError(error);
+    },
+  );
+
+  const unsubRecipient = onSnapshot(
+    query(collection(db, 'conversations'), where('recipientUid', '==', safeUid), limit(50)),
+    (snap) => {
+      asRecipientMap.clear();
+      snap.docs.forEach((d) => {
+        const data = d.data() as Conversation;
+        asRecipientMap.set(data.conversationId, data);
+      });
+      recipientLoaded = true;
+      emit();
+    },
+    (error) => {
+      if (onError) onError(error);
+    },
+  );
+
+  return () => {
+    unsubSender();
+    unsubRecipient();
+  };
 }
 
 export async function fetchTotalUnreadMessagesCount(uid: string): Promise<number> {
@@ -114,6 +196,27 @@ export async function fetchConversationMessages(conversationId: string): Promise
   }
 }
 
+export function subscribeConversationMessages(
+  conversationId: string,
+  onUpdate: (messages: DirectMessage[]) => void,
+  onError?: (error: unknown) => void,
+): Unsubscribe {
+  const q = query(
+    collection(db, 'conversations', conversationId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(150),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map((d) => d.data() as DirectMessage));
+    },
+    (error) => {
+      if (onError) onError(error);
+    },
+  );
+}
+
 export async function startOrSendInquiry(params: {
   senderUid: string;
   senderName: string;
@@ -126,7 +229,10 @@ export async function startOrSendInquiry(params: {
   contextTitle?: string;
   message: string;
 }): Promise<string> {
-  if (params.senderUid === params.recipientUid) {
+  const senderUid = assertValidUid(params.senderUid, 'senderUid');
+  const recipientUid = assertValidUid(params.recipientUid, 'recipientUid');
+
+  if (senderUid === recipientUid) {
     throw new ConflictException(
       'CANNOT_MESSAGE_SELF',
       'Vous ne pouvez pas démarrer une conversation avec vous-même.',
@@ -134,9 +240,19 @@ export async function startOrSendInquiry(params: {
     );
   }
 
+  const cleanBody = params.message.trim().slice(0, 4000);
+  const cleanSubject = params.subject.trim().slice(0, 180);
+  if (cleanBody.length < 1 || cleanSubject.length < 2) {
+    throw new ValidationException(
+      'INVALID_MESSAGE_PAYLOAD',
+      'L’objet (min. 2 caractères) et le message sont requis.',
+      'Subject (min 2 chars) and message body are required.',
+    );
+  }
+
   const conversationId = buildConversationId(
-    params.senderUid,
-    params.recipientUid,
+    senderUid,
+    recipientUid,
     params.contextType,
     params.contextId,
   );
@@ -145,10 +261,8 @@ export async function startOrSendInquiry(params: {
 
   try {
     const existingSnap = await getDoc(convRef);
-    const cleanBody = params.message.trim().slice(0, 4000);
     const cleanSenderName = params.senderName.trim().slice(0, 140) || 'Membre Impact Connect';
     const cleanRecipientName = params.recipientName.trim().slice(0, 140) || 'Membre Impact Connect';
-    const cleanSubject = params.subject.trim().slice(0, 180);
 
     if (existingSnap.exists()) {
       const existingConv = existingSnap.data() as Conversation;
@@ -158,7 +272,7 @@ export async function startOrSendInquiry(params: {
           : cleanBody;
       await sendMessageReply({
         conversation: existingConv,
-        authorUid: params.senderUid,
+        authorUid: senderUid,
         authorName: cleanSenderName,
         body: bodyWithContext,
       });
@@ -171,49 +285,49 @@ export async function startOrSendInquiry(params: {
 
     const convPayload: Record<string, unknown> = {
       conversationId,
-      senderUid: params.senderUid,
-      recipientUid: params.recipientUid,
+      senderUid,
+      recipientUid,
       senderName: cleanSenderName,
       recipientName: cleanRecipientName,
       subject: cleanSubject,
       inquiryType: params.inquiryType,
       contextType: params.contextType,
       lastMessagePreview: cleanBody.slice(0, 300),
-      lastMessageSenderUid: params.senderUid,
+      lastMessageSenderUid: senderUid,
       unreadBySender: 0,
       unreadByRecipient: 1,
       status: 'open',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (params.contextId) {
-      convPayload.contextId = params.contextId.slice(0, 160);
+    if (params.contextId && params.contextId.trim()) {
+      convPayload.contextId = params.contextId.trim().slice(0, 160);
     }
-    if (params.contextTitle) {
-      convPayload.contextTitle = params.contextTitle.slice(0, 180);
+    if (params.contextTitle && params.contextTitle.trim()) {
+      convPayload.contextTitle = params.contextTitle.trim().slice(0, 180);
     }
 
     batch.set(convRef, convPayload);
     batch.set(msgRef, {
       messageId,
       conversationId,
-      authorUid: params.senderUid,
+      authorUid: senderUid,
       authorName: cleanSenderName,
-      conversationSenderUid: params.senderUid,
-      conversationRecipientUid: params.recipientUid,
+      conversationSenderUid: senderUid,
+      conversationRecipientUid: recipientUid,
       body: cleanBody,
       createdAt: serverTimestamp(),
     });
 
     await batch.commit();
 
-    await createNotification({
-      recipientUid: params.recipientUid,
+    void createNotification({
+      recipientUid,
       type: 'direct_message',
       title: `Nouveau message : ${cleanSubject}`.slice(0, 160),
       message: `${cleanSenderName} vous a envoyé un message : "${cleanBody.slice(0, 140)}"`.slice(0, 600),
       link: `/messages?cid=${conversationId}`,
-    });
+    }).catch(() => undefined);
 
     return conversationId;
   } catch (error) {
@@ -227,15 +341,27 @@ export async function sendMessageReply(params: {
   authorName: string;
   body: string;
 }): Promise<DirectMessage> {
-  const { conversation, authorUid, authorName, body } = params;
+  const { conversation, authorName, body } = params;
+  const authorUid = assertValidUid(params.authorUid, 'authorUid');
+  const senderUid = assertValidUid(conversation.senderUid, 'conversation.senderUid');
+  const recipientUid = assertValidUid(conversation.recipientUid, 'conversation.recipientUid');
+
   const cleanBody = body.trim().slice(0, 4000);
+  if (cleanBody.length < 1) {
+    throw new ValidationException(
+      'EMPTY_MESSAGE_BODY',
+      'Le message ne peut pas être vide.',
+      'Message body cannot be empty.',
+    );
+  }
+
   const cleanAuthor = authorName.trim().slice(0, 140) || 'Membre Impact Connect';
   const messageId = generateId('msg');
   const convRef = doc(db, 'conversations', conversation.conversationId);
   const msgRef = doc(db, 'conversations', conversation.conversationId, 'messages', messageId);
 
-  const isSender = conversation.senderUid === authorUid;
-  const otherUid = isSender ? conversation.recipientUid : conversation.senderUid;
+  const isSender = senderUid === authorUid;
+  const otherUid = isSender ? recipientUid : senderUid;
   const nextUnreadBySender = isSender ? 0 : Math.min(10000, (conversation.unreadBySender || 0) + 1);
   const nextUnreadByRecipient = isSender
     ? Math.min(10000, (conversation.unreadByRecipient || 0) + 1)
@@ -248,8 +374,8 @@ export async function sendMessageReply(params: {
       conversationId: conversation.conversationId,
       authorUid,
       authorName: cleanAuthor,
-      conversationSenderUid: conversation.senderUid,
-      conversationRecipientUid: conversation.recipientUid,
+      conversationSenderUid: senderUid,
+      conversationRecipientUid: recipientUid,
       body: cleanBody,
       createdAt: serverTimestamp(),
     });
@@ -263,21 +389,21 @@ export async function sendMessageReply(params: {
     });
     await batch.commit();
 
-    await createNotification({
+    void createNotification({
       recipientUid: otherUid,
       type: 'direct_message',
       title: `Réponse : ${conversation.subject}`.slice(0, 160),
       message: `${cleanAuthor} : "${cleanBody.slice(0, 140)}"`.slice(0, 600),
       link: `/messages?cid=${conversation.conversationId}`,
-    });
+    }).catch(() => undefined);
 
     return {
       messageId,
       conversationId: conversation.conversationId,
       authorUid,
       authorName: cleanAuthor,
-      conversationSenderUid: conversation.senderUid,
-      conversationRecipientUid: conversation.recipientUid,
+      conversationSenderUid: senderUid,
+      conversationRecipientUid: recipientUid,
       body: cleanBody,
       createdAt: new Date(),
     };

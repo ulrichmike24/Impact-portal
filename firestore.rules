@@ -96,7 +96,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'firstName', 'lastName', 'email', 'phone', 'preferredLanguage',
           'accountStatus', 'profileTypes', 'onboardingStep', 'onboardingCompleted',
-          'termsAccepted', 'createdAt', 'updatedAt'
+          'termsAccepted', 'adminVerified', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         isNonEmptyString(data.firstName, 1, 80) &&
@@ -109,6 +109,7 @@ service cloud.firestore {
         data.onboardingStep is int && data.onboardingStep >= 1 && data.onboardingStep <= 10 &&
         data.onboardingCompleted is bool &&
         data.termsAccepted is bool &&
+        (!('adminVerified' in data) || data.adminVerified is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -574,6 +575,7 @@ service cloud.firestore {
         isValidUserAccount(incoming()) &&
         incoming().uid == request.auth.uid &&
         incoming().accountStatus == 'active' &&
+        (!('adminVerified' in incoming()) || incoming().adminVerified == false) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isSignedIn() && isValidId(uid) && isValidUserAccount(incoming()) &&
@@ -723,8 +725,12 @@ service cloud.firestore {
     match /companyMembers/{membershipId} {
       allow get: if isValidCompositeId(membershipId) && (
         isAdmin() ||
-        (isSignedIn() && (existing().uid == request.auth.uid || existing().companyOwnerUid == request.auth.uid)) ||
-        isCompanyMember(existing().companyId)
+        (isSignedIn() && (
+          resource == null ||
+          existing().uid == request.auth.uid ||
+          existing().companyOwnerUid == request.auth.uid ||
+          isCompanyMember(existing().companyId)
+        ))
       );
       allow list: if (isSignedIn() && (resource.data.uid == request.auth.uid || resource.data.companyOwnerUid == request.auth.uid)) || isBootstrapAdminEmail();
       allow create: if isSignedIn() && isValidCompositeId(membershipId) && isValidCompanyMember(incoming()) &&
@@ -1057,8 +1063,12 @@ service cloud.firestore {
     // Job Applications (Private - Applicant or Authorized Company Member or Admin)
     match /applications/{applicationId} {
       allow get: if isValidCompositeId(applicationId) && (
-        (isSignedIn() && (existing().applicantUid == request.auth.uid || existing().companyOwnerUid == request.auth.uid)) ||
-        isCompanyPrivileged(existing().companyId) ||
+        (isSignedIn() && (
+          resource == null ||
+          existing().applicantUid == request.auth.uid ||
+          existing().companyOwnerUid == request.auth.uid ||
+          isCompanyPrivileged(existing().companyId)
+        )) ||
         isAdmin()
       );
       allow list: if (isSignedIn() && (resource.data.applicantUid == request.auth.uid || resource.data.companyOwnerUid == request.auth.uid)) ||
@@ -1108,7 +1118,9 @@ service cloud.firestore {
 
     // Saved Bookmarks (Strictly Owner-Only)
     match /savedProfiles/{recordId} {
-      allow get: if isValidCompositeId(recordId) && (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow get: if isValidCompositeId(recordId) && isSignedIn() && (
+        resource == null || existing().ownerUid == request.auth.uid
+      );
       allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
       allow create: if isSignedIn() && isValidCompositeId(recordId) && isValidSavedProfile(incoming()) &&
         isNotSuspended() &&
@@ -1121,7 +1133,9 @@ service cloud.firestore {
     }
 
     match /savedJobs/{recordId} {
-      allow get: if isValidCompositeId(recordId) && (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow get: if isValidCompositeId(recordId) && isSignedIn() && (
+        resource == null || existing().ownerUid == request.auth.uid
+      );
       allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
       allow create: if isSignedIn() && isValidCompositeId(recordId) && isValidSavedJob(incoming()) &&
         isNotSuspended() &&
@@ -1230,7 +1244,11 @@ service cloud.firestore {
     // Direct Messaging Conversations (Strictly Two-Party Participants or Admin)
     match /conversations/{conversationId} {
       allow get: if isValidCompositeId(conversationId) && (
-        (isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid)) ||
+        (isSignedIn() && (
+          resource == null ||
+          existing().senderUid == request.auth.uid ||
+          existing().recipientUid == request.auth.uid
+        )) ||
         isAdmin()
       );
       allow list: if (isSignedIn() && (resource.data.senderUid == request.auth.uid || resource.data.recipientUid == request.auth.uid)) ||
@@ -1271,11 +1289,20 @@ service cloud.firestore {
       // Subcollection: Immutable Direct Messages (Master Gate + Safe List)
       match /messages/{messageId} {
         allow get: if isValidCompositeId(conversationId) && isValidId(messageId) && (
-          (isSignedIn() && (existing().conversationSenderUid == request.auth.uid || existing().conversationRecipientUid == request.auth.uid)) ||
+          (isSignedIn() && (
+            resource == null ||
+            existing().conversationSenderUid == request.auth.uid ||
+            existing().conversationRecipientUid == request.auth.uid
+          )) ||
           isAdmin()
         );
-        allow list: if (isSignedIn() && (resource.data.conversationSenderUid == request.auth.uid || resource.data.conversationRecipientUid == request.auth.uid)) ||
-          isBootstrapAdminEmail();
+        allow list: if isAdmin() || (
+          isSignedIn() &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) && (
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.senderUid == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.recipientUid == request.auth.uid
+          )
+        );
         allow create: if isSignedIn() && isNotSuspended() && isValidCompositeId(conversationId) && isValidId(messageId) && isValidDirectMessage(incoming()) &&
           incoming().messageId == messageId &&
           incoming().conversationId == conversationId &&

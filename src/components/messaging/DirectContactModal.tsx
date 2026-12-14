@@ -56,7 +56,9 @@ export const DirectContactModal: React.FC<{
   if (!target) return null;
 
   const isAuthenticated = Boolean(firebaseUser);
-  const isSelf = Boolean(firebaseUser && firebaseUser.uid === target.recipientUid);
+  const cleanRecipientUid = (target.recipientUid || '').trim();
+  const hasValidRecipient = /^[a-zA-Z0-9_-]{1,128}$/.test(cleanRecipientUid);
+  const isSelf = Boolean(firebaseUser && firebaseUser.uid === cleanRecipientUid);
   const messagesPath = `${getPrimaryDashboardPath(userAccount?.profileTypes)}/messages`;
 
   const senderName = userAccount
@@ -65,7 +67,7 @@ export const DirectContactModal: React.FC<{
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || isSelf) return;
+    if (!firebaseUser || isSelf || !hasValidRecipient) return;
     setError('');
 
     const parsed = inquirySchema.safeParse({
@@ -84,7 +86,7 @@ export const DirectContactModal: React.FC<{
       const cid = await startOrSendInquiry({
         senderUid: firebaseUser.uid,
         senderName,
-        recipientUid: target.recipientUid,
+        recipientUid: cleanRecipientUid,
         recipientName: target.recipientName,
         subject: parsed.data.subject,
         inquiryType: parsed.data.inquiryType,
@@ -118,7 +120,7 @@ export const DirectContactModal: React.FC<{
       aria-labelledby="direct-contact-modal-title"
     >
       <div
-        className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden"
+        className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-[#F8FAFC]">
@@ -135,7 +137,7 @@ export const DirectContactModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label={t.common.close}
-            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
           >
             <X className="w-4 h-4" />
           </button>
@@ -161,18 +163,24 @@ export const DirectContactModal: React.FC<{
                 <Link
                   to="/login"
                   onClick={onClose}
-                  className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold bg-[#142B4A] text-white rounded-lg hover:bg-[#1e3d68]"
+                  className="inline-flex items-center justify-center px-4 py-2.5 text-xs font-semibold bg-[#142B4A] text-white rounded-lg hover:bg-[#1e3d68] min-h-[44px]"
                 >
                   {t.nav.login}
                 </Link>
                 <Link
                   to="/register"
                   onClick={onClose}
-                  className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold border border-slate-300 bg-white text-[#142B4A] rounded-lg hover:bg-slate-50"
+                  className="inline-flex items-center justify-center px-4 py-2.5 text-xs font-semibold border border-slate-300 bg-white text-[#142B4A] rounded-lg hover:bg-slate-50 min-h-[44px]"
                 >
                   {t.nav.register}
                 </Link>
               </div>
+            </div>
+          ) : !hasValidRecipient ? (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
+              {lang === 'fr'
+                ? 'Ce destinataire ne dispose pas encore d’un compte de messagerie actif.'
+                : 'This recipient does not have an active messaging account yet.'}
             </div>
           ) : isSelf ? (
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
@@ -195,14 +203,14 @@ export const DirectContactModal: React.FC<{
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 text-xs font-semibold border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50"
+                  className="px-4 py-2.5 text-xs font-semibold border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 min-h-[44px]"
                 >
                   {t.common.close}
                 </button>
                 <Link
                   to={`${messagesPath}?cid=${sentConversationId}`}
                   onClick={onClose}
-                  className="px-4 py-2 text-xs font-semibold bg-[#142B4A] text-white rounded-lg hover:bg-[#1e3d68]"
+                  className="inline-flex items-center px-4 py-2.5 text-xs font-semibold bg-[#142B4A] text-white rounded-lg hover:bg-[#1e3d68] min-h-[44px]"
                 >
                   {lang === 'fr' ? 'Ouvrir la conversation' : 'Open conversation'}
                 </Link>
@@ -217,7 +225,7 @@ export const DirectContactModal: React.FC<{
                 <select
                   value={inquiryType}
                   onChange={(e) => setInquiryType(e.target.value as InquiryType)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-[#0F172A] focus:outline-none focus:border-[#2563EB] min-h-[44px]"
                 >
                   <option value="recruitment">{t.messaging.types.recruitment}</option>
                   <option value="mission">{t.messaging.types.mission}</option>
@@ -238,7 +246,7 @@ export const DirectContactModal: React.FC<{
                   placeholder={t.messaging.subjectPlaceholder}
                   maxLength={180}
                   required
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-[#0F172A] focus:outline-none focus:border-[#2563EB] min-h-[44px]"
                 />
               </div>
 
@@ -263,14 +271,14 @@ export const DirectContactModal: React.FC<{
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 text-xs font-semibold border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 min-h-[40px]"
+                  className="px-4 py-2 text-xs font-semibold border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 min-h-[44px]"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1d4ed8] text-white rounded-lg disabled:opacity-60 min-h-[40px]"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1d4ed8] text-white rounded-lg disabled:opacity-60 min-h-[44px]"
                 >
                   <Send className="w-3.5 h-3.5" />
                   {submitting ? t.common.loading : t.messaging.sendButton}

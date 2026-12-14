@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   MessageSquare,
@@ -13,12 +13,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
 import {
-  fetchConversationMessages,
-  fetchMyConversations,
   getCounterpartyName,
   getUnreadCountForUser,
   markConversationRead,
   sendMessageReply,
+  subscribeConversationMessages,
+  subscribeMyConversations,
   toggleConversationStatus,
 } from '../../services/messaging/messagingService';
 import { directMessageSchema } from '../../schemas/validation';
@@ -46,37 +46,57 @@ export const MessagesInboxPage: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
-
-  const loadConversations = useCallback(async () => {
-    if (!firebaseUser) return;
-    setLoadingThreads(true);
-    try {
-      const list = await fetchMyConversations(firebaseUser.uid);
-      setConversations(list);
-      const paramCid = searchParams.get('cid');
-      if (paramCid && list.some((c) => c.conversationId === paramCid)) {
-        setSelectedId(paramCid);
-      } else if (!selectedIdRef.current && list.length > 0 && window.innerWidth >= 1024) {
-        setSelectedId(list[0].conversationId);
-      }
-    } catch (err) {
-      showToast(
-        getUserErrorMessage(
-          err,
-          lang,
-          'Impossible de charger vos conversations.',
-          'Unable to load your conversations.',
-        ),
-        'error',
-      );
-    } finally {
-      setLoadingThreads(false);
-    }
-  }, [firebaseUser, searchParams, lang, showToast]);
+  const paramCid = searchParams.get('cid') || '';
+  const paramCidRef = useRef(paramCid);
+  paramCidRef.current = paramCid;
+  const markingReadKeyRef = useRef<string>('');
 
   useEffect(() => {
-    void loadConversations();
-  }, [loadConversations]);
+    if (!firebaseUser) {
+      setConversations([]);
+      setLoadingThreads(false);
+      return;
+    }
+
+    setLoadingThreads(true);
+    const unsubscribe = subscribeMyConversations(
+      firebaseUser.uid,
+      (list) => {
+        setConversations(list);
+        setLoadingThreads(false);
+        const requestedCid = paramCidRef.current;
+        if (requestedCid && list.some((c) => c.conversationId === requestedCid)) {
+          setSelectedId(requestedCid);
+        } else if (!selectedIdRef.current && list.length > 0 && window.innerWidth >= 1024) {
+          setSelectedId(list[0].conversationId);
+        }
+      },
+      (err) => {
+        setLoadingThreads(false);
+        showToast(
+          getUserErrorMessage(
+            err,
+            lang,
+            'Impossible de charger vos conversations.',
+            'Unable to load your conversations.',
+          ),
+          'error',
+        );
+      },
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [firebaseUser, lang, showToast]);
+
+  useEffect(() => {
+    if (paramCid && paramCid !== selectedIdRef.current) {
+      if (conversations.some((c) => c.conversationId === paramCid)) {
+        setSelectedId(paramCid);
+      }
+    }
+  }, [paramCid, conversations]);
 
   const selectedConversation = useMemo(
     () => conversations.find((c) => c.conversationId === selectedId) || null,
@@ -84,52 +104,51 @@ export const MessagesInboxPage: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!firebaseUser || !selectedConversation) {
+    if (!firebaseUser || !selectedId) {
       setMessages([]);
+      setLoadingMessages(false);
       return;
     }
 
-    let active = true;
-    const loadThread = async () => {
-      setLoadingMessages(true);
-      try {
-        const list = await fetchConversationMessages(selectedConversation.conversationId);
-        if (!active) return;
+    setLoadingMessages(true);
+    const unsubscribe = subscribeConversationMessages(
+      selectedId,
+      (list) => {
         setMessages(list);
-        const unread = getUnreadCountForUser(selectedConversation, firebaseUser.uid);
-        if (unread > 0) {
-          await markConversationRead(selectedConversation, firebaseUser.uid);
-          if (!active) return;
-          setConversations((prev) =>
-            prev.map((c) => {
-              if (c.conversationId !== selectedConversation.conversationId) return c;
-              return c.senderUid === firebaseUser.uid
-                ? { ...c, unreadBySender: 0 }
-                : { ...c, unreadByRecipient: 0 };
-            }),
-          );
-        }
-      } catch (err) {
-        if (active) {
-          showToast(
-            getUserErrorMessage(
-              err,
-              lang,
-              'Impossible de charger les messages de cette conversation.',
-              'Unable to load conversation messages.',
-            ),
-            'error',
-          );
-        }
-      } finally {
-        if (active) setLoadingMessages(false);
-      }
-    };
-    void loadThread();
+        setLoadingMessages(false);
+      },
+      (err) => {
+        setLoadingMessages(false);
+        showToast(
+          getUserErrorMessage(
+            err,
+            lang,
+            'Impossible de charger les messages de cette conversation.',
+            'Unable to load conversation messages.',
+          ),
+          'error',
+        );
+      },
+    );
+
     return () => {
-      active = false;
+      unsubscribe();
     };
-  }, [firebaseUser, selectedConversation, lang, showToast]);
+  }, [firebaseUser, selectedId, lang, showToast]);
+
+  useEffect(() => {
+    if (!firebaseUser || !selectedConversation) return;
+    const unread = getUnreadCountForUser(selectedConversation, firebaseUser.uid);
+    if (unread <= 0) return;
+
+    const readKey = `${selectedConversation.conversationId}:${unread}`;
+    if (markingReadKeyRef.current === readKey) return;
+    markingReadKeyRef.current = readKey;
+
+    void markConversationRead(selectedConversation, firebaseUser.uid).catch(() => {
+      markingReadKeyRef.current = '';
+    });
+  }, [firebaseUser, selectedConversation]);
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -171,30 +190,13 @@ export const MessagesInboxPage: React.FC = () => {
 
     setSending(true);
     try {
-      const sent = await sendMessageReply({
+      await sendMessageReply({
         conversation: selectedConversation,
         authorUid: firebaseUser.uid,
         authorName,
         body: parsed.data.body,
       });
-      setMessages((prev) => [...prev, sent]);
       setReplyText('');
-      setConversations((prev) => {
-        const updated = prev.map((c) => {
-          if (c.conversationId !== selectedConversation.conversationId) return c;
-          const isSender = c.senderUid === firebaseUser.uid;
-          return {
-            ...c,
-            lastMessagePreview: parsed.data.body.slice(0, 300),
-            lastMessageSenderUid: firebaseUser.uid,
-            unreadBySender: isSender ? 0 : (c.unreadBySender || 0) + 1,
-            unreadByRecipient: isSender ? (c.unreadByRecipient || 0) + 1 : 0,
-            status: 'open' as const,
-            updatedAt: new Date(),
-          };
-        });
-        return updated;
-      });
     } catch (err) {
       showToast(
         getUserErrorMessage(
@@ -215,11 +217,6 @@ export const MessagesInboxPage: React.FC = () => {
     const nextStatus = selectedConversation.status === 'archived' ? 'open' : 'archived';
     try {
       await toggleConversationStatus(selectedConversation.conversationId, nextStatus);
-      setConversations((prev) =>
-        prev.map((c) =>
-          c.conversationId === selectedConversation.conversationId ? { ...c, status: nextStatus } : c,
-        ),
-      );
       showToast(
         nextStatus === 'archived'
           ? lang === 'fr'
@@ -405,7 +402,7 @@ export const MessagesInboxPage: React.FC = () => {
                         setSelectedId('');
                         setSearchParams({}, { replace: true });
                       }}
-                      className="lg:hidden p-1.5 rounded-lg border border-slate-300 bg-white text-[#142B4A]"
+                      className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-[#142B4A]"
                       aria-label="Back to threads"
                     >
                       <ArrowLeft className="w-4 h-4" />
@@ -434,7 +431,7 @@ export const MessagesInboxPage: React.FC = () => {
                     {getContextHref(selectedConversation) && (
                       <Link
                         to={getContextHref(selectedConversation)!}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-[#142B4A] rounded-lg hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold border border-slate-300 bg-white text-[#142B4A] rounded-lg hover:bg-slate-50 min-h-[44px]"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         {t.messaging.viewContext}
@@ -443,7 +440,7 @@ export const MessagesInboxPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleToggleArchive}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white text-slate-700 rounded-lg hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold border border-slate-300 bg-white text-slate-700 rounded-lg hover:bg-slate-50 min-h-[44px]"
                     >
                       {selectedConversation.status === 'archived' ? (
                         <>
@@ -515,7 +512,7 @@ export const MessagesInboxPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={sending || !replyText.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1d4ed8] text-white rounded-xl disabled:opacity-50 min-h-[42px] shrink-0"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1d4ed8] text-white rounded-xl disabled:opacity-50 min-h-[44px] shrink-0"
                   >
                     <Send className="w-3.5 h-3.5" />
                     {t.messaging.sendReply}

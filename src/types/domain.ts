@@ -52,6 +52,7 @@ export interface UserAccount {
   onboardingStep: number;
   onboardingCompleted: boolean;
   termsAccepted: boolean;
+  adminVerified?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

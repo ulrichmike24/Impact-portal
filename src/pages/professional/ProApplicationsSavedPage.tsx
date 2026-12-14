@@ -285,9 +285,9 @@ export const ProApplicationsSavedPage: React.FC<{
               </div>
               <div>
                 <strong className="text-[#0F172A]">
-                  {lang === 'fr' ? 'Vérification e-mail : ' : 'Email Verification: '}
+                  {lang === 'fr' ? 'Vérification du compte : ' : 'Account Verification: '}
                 </strong>
-                {firebaseUser?.emailVerified
+                {firebaseUser?.emailVerified || userAccount?.adminVerified
                   ? lang === 'fr'
                     ? 'Vérifié'
                     : 'Verified'

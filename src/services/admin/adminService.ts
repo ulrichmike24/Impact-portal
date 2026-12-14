@@ -156,6 +156,88 @@ export async function adminModerateEntity(
   }
 }
 
+export async function adminVerifyUser(params: {
+  actorUid: string;
+  user: UserAccount;
+  verified: boolean;
+  profileIds?: string[];
+  companyIds?: string[];
+  pendingVerificationRequests?: VerificationRequest[];
+}): Promise<void> {
+  const { actorUid, user, verified, profileIds, companyIds, pendingVerificationRequests } = params;
+  try {
+    await updateDoc(doc(db, 'users', user.uid), {
+      adminVerified: verified,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (verified) {
+      const targetProfileIds =
+        profileIds ??
+        (
+          await getDocs(query(collection(db, 'profiles'), where('ownerUid', '==', user.uid), limit(20))).catch(
+            () => null,
+          )
+        )?.docs.map((d) => d.id) ??
+        [];
+
+      const targetCompanyIds =
+        companyIds ??
+        (
+          await getDocs(query(collection(db, 'companies'), where('ownerUid', '==', user.uid), limit(20))).catch(
+            () => null,
+          )
+        )?.docs.map((d) => d.id) ??
+        [];
+
+      await Promise.all([
+        ...targetProfileIds.map((pid) =>
+          updateDoc(doc(db, 'profiles', pid), {
+            verified: true,
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined),
+        ),
+        ...targetCompanyIds.map((cid) =>
+          updateDoc(doc(db, 'companies', cid), {
+            verified: true,
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined),
+        ),
+        ...(pendingVerificationRequests || [])
+          .filter((req) => req.ownerUid === user.uid && req.status === 'pending')
+          .map((req) =>
+            updateDoc(doc(db, 'verificationRequests', req.requestId), {
+              status: 'approved',
+              reviewedBy: actorUid,
+              updatedAt: serverTimestamp(),
+            }).catch(() => undefined),
+          ),
+      ]);
+
+      await createNotification({
+        recipientUid: user.uid,
+        type: 'verification_approved',
+        title: 'Compte vérifié par l’administrateur',
+        message:
+          'Votre compte a été vérifié par le Super Admin Impact Connect. Vous pouvez envoyer et recevoir des messages directement.',
+        link: '/messages',
+      }).catch(() => undefined);
+    }
+
+    await recordAuditLog({
+      actorUid,
+      action: verified ? 'VERIFY_USER' : 'UNVERIFY_USER',
+      targetType: 'user',
+      targetId: user.uid,
+      summary: verified
+        ? `Compte utilisateur vérifié manuellement (${user.email})`
+        : `Vérification manuelle retirée (${user.email})`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
+  }
+}
+
 export async function adminReviewVerification(
   actorUid: string,
   req: VerificationRequest,
@@ -169,10 +251,16 @@ export async function adminReviewVerification(
     });
     if (decision === 'approved') {
       const targetCol = req.targetType === 'profile' ? 'profiles' : 'companies';
-      await updateDoc(doc(db, targetCol, req.targetId), {
-        verified: true,
-        updatedAt: serverTimestamp(),
-      });
+      await Promise.all([
+        updateDoc(doc(db, targetCol, req.targetId), {
+          verified: true,
+          updatedAt: serverTimestamp(),
+        }),
+        updateDoc(doc(db, 'users', req.ownerUid), {
+          adminVerified: true,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined),
+      ]);
     }
     await createNotification({
       recipientUid: req.ownerUid,

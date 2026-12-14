@@ -16,6 +16,7 @@
         "onboardingStep": { "type": "number" },
         "onboardingCompleted": { "type": "boolean" },
         "termsAccepted": { "type": "boolean" },
+        "adminVerified": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

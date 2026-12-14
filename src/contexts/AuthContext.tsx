@@ -65,6 +65,7 @@ interface AuthContextValue {
   isAdminSessionUnlocked: boolean;
   adminCredentialConfigured: boolean | null;
   isEmailVerified: boolean;
+  isAccountVerified: boolean;
   signInWithGoogle: () => Promise<User>;
   registerWithEmailPassword: (input: {
     firstName: string;
@@ -1098,6 +1099,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const isEmailVerified = Boolean(firebaseUser?.emailVerified || emailVerifiedState);
+  const isAccountVerified = Boolean(isEmailVerified || userAccount?.adminVerified);
   const isAdmin = Boolean(
     isEmailVerified &&
       ((firebaseUser?.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) || isAdminDoc),
@@ -1121,6 +1123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdminSessionUnlocked,
         adminCredentialConfigured,
         isEmailVerified,
+        isAccountVerified,
         signInWithGoogle,
         registerWithEmailPassword,
         signInWithEmailPassword,

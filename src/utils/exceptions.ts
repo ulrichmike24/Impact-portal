@@ -679,8 +679,8 @@ export function toAppException(
     combined.includes('http_403')
   ) {
     return new PermissionDeniedException(
-      "Vous n'avez pas l'autorisation requise pour cette opération. Assurez-vous d'être connecté avec un email vérifié et que tous les champs requis sont valides.",
-      'You do not have permission for this operation. Please ensure you are signed in with a verified email and all required fields are valid.',
+      "Vous n'avez pas l'autorisation requise pour cette opération. Vérifiez que votre session est active et que tous les champs saisis sont valides.",
+      'You do not have permission for this operation. Please ensure your session is active and all required fields are valid.',
       details,
       error
     );
