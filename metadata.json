@@ -1,0 +1,6 @@
+{
+  "name": "AlliancePro — Réseau Professionnel & Entreprises",
+  "description": "Plateforme internationale de mise en relation professionnelle, répertoires d'experts, entrepreneurs, entreprises, portfolios et recrutement sécurisé propulsée par Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

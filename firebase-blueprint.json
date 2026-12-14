@@ -1,0 +1,510 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private authentication-linked account metadata and onboarding state for a user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "preferredLanguage": { "type": "string", "enum": ["fr", "en"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "deletion_requested"] },
+        "profileTypes": { "type": "array" },
+        "onboardingStep": { "type": "number" },
+        "onboardingCompleted": { "type": "boolean" },
+        "termsAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "firstName", "lastName", "email", "preferredLanguage", "accountStatus", "profileTypes", "onboardingStep", "onboardingCompleted", "termsAccepted", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted registry mapping admin UIDs to ADMIN or SUPER_ADMIN privilege with encrypted access verifier.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["ADMIN", "SUPER_ADMIN"] },
+        "accessHash": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "accessSalt": { "type": "string", "minLength": 32, "maxLength": 64 },
+        "accessAlgorithm": { "type": "string", "enum": ["PBKDF2-SHA256"] },
+        "accessIterations": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Professional, Entrepreneur, Organization, or Community profile summary and details.",
+      "type": "object",
+      "properties": {
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 200000 },
+        "headline": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "biography": { "type": "string", "maxLength": 4000 },
+        "profileTypes": { "type": "array" },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "profession": { "type": "string", "maxLength": 120 },
+        "industry": { "type": "string", "maxLength": 120 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "specialization": { "type": "string", "maxLength": 160 },
+        "experienceYears": { "type": "number" },
+        "educationLevel": { "type": "string", "maxLength": 80 },
+        "employmentStatus": { "type": "string", "maxLength": 80 },
+        "availability": { "type": "string", "enum": ["immediate", "within_1_month", "within_3_months", "open_to_offers", "not_available"] },
+        "preferredEmploymentType": { "type": "string", "enum": ["full_time", "part_time", "freelance", "contract", "internship", "partnership"] },
+        "languages": { "type": "array" },
+        "skillsList": { "type": "array" },
+        "servicesTags": { "type": "array" },
+        "isChurchMember": { "type": "boolean" },
+        "churchCommunity": { "type": "string", "maxLength": 160 },
+        "links": { "type": "object" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "contactVisibility": { "type": "string", "enum": ["public", "private"] },
+        "portfolioVisibility": { "type": "string", "enum": ["public", "private"] },
+        "availabilityVisibility": { "type": "string", "enum": ["public", "private"] },
+        "publicEmail": { "type": "string", "maxLength": 160 },
+        "publicPhone": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "published", "flagged", "suspended"] },
+        "verified": { "type": "boolean" },
+        "completionScore": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["profileId", "ownerUid", "slug", "displayName", "headline", "profileTypes", "country", "city", "visibility", "contactVisibility", "portfolioVisibility", "availabilityVisibility", "status", "verified", "completionScore", "viewsCount", "createdAt", "updatedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Organization or business entity profile.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "entityType": { "type": "string", "enum": ["company", "organization"] },
+        "organizationType": { "type": "string", "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 200000 },
+        "industry": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "size": { "type": "string", "maxLength": 60 },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "website": { "type": "string", "maxLength": 300 },
+        "publicEmail": { "type": "string", "maxLength": 160 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "status": { "type": "string", "enum": ["draft", "published", "flagged", "suspended"] },
+        "verified": { "type": "boolean" },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "ownerUid", "name", "slug", "industry", "country", "city", "visibility", "status", "verified", "viewsCount", "createdAt", "updatedAt"]
+    },
+    "CompanyMember": {
+      "title": "CompanyMember",
+      "description": "Membership and role association between a user and a company.",
+      "type": "object",
+      "properties": {
+        "membershipId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN", "RECRUITER", "MEMBER"] },
+        "status": { "type": "string", "enum": ["active", "invited", "revoked"] },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["membershipId", "companyId", "uid", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Industry or professional category taxonomy item.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameFr": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "nameFr", "nameEn", "slug", "active", "createdAt"]
+    },
+    "SkillTaxonomy": {
+      "title": "SkillTaxonomy",
+      "description": "Controlled skill taxonomy entry.",
+      "type": "object",
+      "properties": {
+        "skillId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["skillId", "name", "category", "active", "createdAt"]
+    },
+    "ProfileSkill": {
+      "title": "ProfileSkill",
+      "description": "Skill entry attached to a user profile.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "level": { "type": "string", "enum": ["beginner", "intermediate", "advanced", "expert"] },
+        "years": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "profileId", "ownerUid", "name", "category", "level", "years", "visibility", "createdAt", "updatedAt"]
+    },
+    "Experience": {
+      "title": "Experience",
+      "description": "Work experience record attached to a user profile.",
+      "type": "object",
+      "properties": {
+        "experienceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "jobTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "employmentType": { "type": "string", "maxLength": 60 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "currentPosition": { "type": "boolean" },
+        "responsibilities": { "type": "string", "maxLength": 2500 },
+        "achievements": { "type": "string", "maxLength": 2500 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["experienceId", "profileId", "ownerUid", "companyName", "jobTitle", "employmentType", "startDate", "currentPosition", "visibility", "createdAt", "updatedAt"]
+    },
+    "Education": {
+      "title": "Education",
+      "description": "Academic education record attached to a user profile.",
+      "type": "object",
+      "properties": {
+        "educationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institution": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "degree": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "fieldOfStudy": { "type": "string", "maxLength": 140 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["educationId", "profileId", "ownerUid", "institution", "degree", "startDate", "visibility", "createdAt", "updatedAt"]
+    },
+    "Certification": {
+      "title": "Certification",
+      "description": "Professional certification or training record.",
+      "type": "object",
+      "properties": {
+        "certificationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "issuer": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "credentialUrl": { "type": "string", "maxLength": 400 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["certificationId", "profileId", "ownerUid", "name", "issuer", "visibility", "createdAt", "updatedAt"]
+    },
+    "PortfolioProject": {
+      "title": "PortfolioProject",
+      "description": "Showcase project belonging to a professional, entrepreneur, or company.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "imageUrls": { "type": "array" },
+        "externalUrl": { "type": "string", "maxLength": 400 },
+        "technologies": { "type": "array" },
+        "skillsUsed": { "type": "array" },
+        "clientName": { "type": "string", "maxLength": 140 },
+        "contribution": { "type": "string", "maxLength": 1200 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "status": { "type": "string", "enum": ["draft", "published", "flagged"] },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "ownerUid", "title", "description", "technologies", "skillsUsed", "visibility", "status", "viewsCount", "createdAt", "updatedAt"]
+    },
+    "ServiceOffering": {
+      "title": "ServiceOffering",
+      "description": "Commercial or consulting service offered by an entrepreneur, freelancer, or company.",
+      "type": "object",
+      "properties": {
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "pricingModel": { "type": "string", "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "status": { "type": "string", "enum": ["draft", "published", "flagged"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serviceId", "ownerUid", "providerName", "title", "category", "description", "visibility", "status", "createdAt", "updatedAt"]
+    },
+    "JobListing": {
+      "title": "JobListing",
+      "description": "Published job opportunity posted by a company or organization.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 20, "maxLength": 6000 },
+        "responsibilities": { "type": "string", "maxLength": 3000 },
+        "requirements": { "type": "string", "maxLength": 3000 },
+        "requiredSkills": { "type": "array" },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "workMode": { "type": "string", "enum": ["remote", "hybrid", "onsite"] },
+        "employmentType": { "type": "string", "enum": ["full_time", "part_time", "freelance", "contract", "internship"] },
+        "salaryRange": { "type": "string", "maxLength": 100 },
+        "deadline": { "type": "string", "maxLength": 30 },
+        "positionsCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published", "closed", "flagged"] },
+        "viewsCount": { "type": "number" },
+        "applicationsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobId", "companyId", "ownerUid", "companyName", "title", "description", "requiredSkills", "country", "city", "workMode", "employmentType", "positionsCount", "status", "viewsCount", "applicationsCount", "createdAt", "updatedAt"]
+    },
+    "JobApplication": {
+      "title": "JobApplication",
+      "description": "Private candidate application to a published job opportunity.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "jobTitle": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "coverLetter": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "cvUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["received", "under_review", "shortlisted", "interview", "accepted", "rejected", "withdrawn"] },
+        "recruiterNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationId", "jobId", "companyId", "companyOwnerUid", "applicantUid", "profileId", "applicantName", "jobTitle", "companyName", "coverLetter", "status", "createdAt", "updatedAt"]
+    },
+    "SavedProfile": {
+      "title": "SavedProfile",
+      "description": "Bookmarked professional or entrepreneur profile for a user.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "ownerUid", "profileId", "createdAt"]
+    },
+    "SavedJob": {
+      "title": "SavedJob",
+      "description": "Bookmarked job listing for a user.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "ownerUid", "jobId", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification record for a user.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["application_received", "application_status", "verification_approved", "verification_rejected", "company_invitation", "collaboration", "announcement", "direct_message"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "read": { "type": "boolean" },
+        "link": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "recipientUid", "type", "title", "message", "read", "createdAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Abuse or content report submitted by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["profile", "company", "project", "job", "service"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "resolved", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "reporterUid", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Verification badge request for a profile or company.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["profile", "company"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "ownerUid", "targetType", "targetId", "targetName", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail record for administrative actions.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUid", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact inquiry message routed to platform administrators.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "name", "email", "subject", "message", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private two-party conversation thread between verified Impact Connect users.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "inquiryType": { "type": "string", "enum": ["recruitment", "mission", "advisory", "partnership", "general"] },
+        "contextType": { "type": "string", "enum": ["profile", "service", "company", "application"] },
+        "contextId": { "type": "string", "maxLength": 160 },
+        "contextTitle": { "type": "string", "maxLength": 180 },
+        "lastMessagePreview": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "lastMessageSenderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unreadBySender": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "unreadByRecipient": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "status": { "type": "string", "enum": ["open", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderUid", "recipientUid", "senderName", "recipientName", "subject", "inquiryType", "contextType", "lastMessagePreview", "lastMessageSenderUid", "unreadBySender", "unreadByRecipient", "status", "createdAt", "updatedAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Immutable message inside a private two-party conversation thread.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "conversationSenderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationRecipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "conversationId", "authorUid", "authorName", "conversationSenderUid", "conversationRecipientUid", "body", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "Private user account documents strictly accessible to the owner or administrators." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminRole" }, "description": "Server-managed administrator role records." },
+    "/profiles/{profileId}": { "schema": { "$ref": "#/entities/PublicProfile" }, "description": "Professional, entrepreneur, and community profiles." },
+    "/companies/{companyId}": { "schema": { "$ref": "#/entities/Company" }, "description": "Company and organization profiles." },
+    "/companyMembers/{membershipId}": { "schema": { "$ref": "#/entities/CompanyMember" }, "description": "Membership links between users and companies." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Public industry category taxonomy." },
+    "/skills/{skillId}": { "schema": { "$ref": "#/entities/SkillTaxonomy" }, "description": "Public controlled skill taxonomy." },
+    "/profileSkills/{recordId}": { "schema": { "$ref": "#/entities/ProfileSkill" }, "description": "Skills linked to profiles." },
+    "/experiences/{experienceId}": { "schema": { "$ref": "#/entities/Experience" }, "description": "Professional work experiences." },
+    "/educations/{educationId}": { "schema": { "$ref": "#/entities/Education" }, "description": "Academic education records." },
+    "/certifications/{certificationId}": { "schema": { "$ref": "#/entities/Certification" }, "description": "Certifications and training records." },
+    "/projects/{projectId}": { "schema": { "$ref": "#/entities/PortfolioProject" }, "description": "Portfolio projects." },
+    "/services/{serviceId}": { "schema": { "$ref": "#/entities/ServiceOffering" }, "description": "Services offered by entrepreneurs, professionals, and companies." },
+    "/jobs/{jobId}": { "schema": { "$ref": "#/entities/JobListing" }, "description": "Job opportunities." },
+    "/applications/{applicationId}": { "schema": { "$ref": "#/entities/JobApplication" }, "description": "Private job applications." },
+    "/savedProfiles/{recordId}": { "schema": { "$ref": "#/entities/SavedProfile" }, "description": "Saved profile bookmarks." },
+    "/savedJobs/{recordId}": { "schema": { "$ref": "#/entities/SavedJob" }, "description": "Saved job bookmarks." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User notifications." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/ModerationReport" }, "description": "Moderation reports." },
+    "/verificationRequests/{requestId}": { "schema": { "$ref": "#/entities/VerificationRequest" }, "description": "Profile and company verification requests." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs." },
+    "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Contact form messages." },
+    "/conversations/{conversationId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Private direct messaging conversations." },
+    "/conversations/{conversationId}/messages/{messageId}": { "schema": { "$ref": "#/entities/DirectMessage" }, "description": "Immutable direct messages inside a conversation." }
+  }
+}
