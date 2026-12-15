@@ -13,8 +13,15 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase/config';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase/config';
 import { createNotification } from '../jobs/jobService';
+import {
+  decryptConversationPreview,
+  decryptMessageText,
+  ENCRYPTED_PLACEHOLDER_BODY,
+  ENCRYPTED_PLACEHOLDER_PREVIEW,
+  encryptConversationPayload,
+} from './e2eeService';
 import type {
   Conversation,
   ConversationContextType,
@@ -85,6 +92,14 @@ export function getCounterpartyName(conv: Conversation, uid: string): string {
   return conv.senderUid === uid ? conv.recipientName : conv.senderName;
 }
 
+export function getConversationPreviewText(conv: Conversation): string {
+  return conv.decryptedPreview ?? conv.lastMessagePreview;
+}
+
+export function getMessageBodyText(msg: DirectMessage): string {
+  return msg.decryptedBody ?? msg.body;
+}
+
 function mergeAndSortConversations(
   asSenderMap: Map<string, Conversation>,
   asRecipientMap: Map<string, Conversation>,
@@ -94,6 +109,31 @@ function mergeAndSortConversations(
   asRecipientMap.forEach((value, key) => merged.set(key, value));
   return Array.from(merged.values()).sort(
     (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt),
+  );
+}
+
+async function hydrateDecryptedConversations(
+  list: Conversation[],
+  uid: string,
+): Promise<Conversation[]> {
+  return Promise.all(
+    list.map(async (conv) => ({
+      ...conv,
+      decryptedPreview: await decryptConversationPreview(conv, uid),
+    })),
+  );
+}
+
+async function hydrateDecryptedMessages(
+  list: DirectMessage[],
+  uid: string,
+  conversation?: Conversation | null,
+): Promise<DirectMessage[]> {
+  return Promise.all(
+    list.map(async (msg) => ({
+      ...msg,
+      decryptedBody: await decryptMessageText({ myUid: uid, message: msg, conversation }),
+    })),
   );
 }
 
@@ -116,7 +156,8 @@ export async function fetchMyConversations(uid: string): Promise<Conversation[]>
       asRecipientMap.set(data.conversationId, data);
     });
 
-    return mergeAndSortConversations(asSenderMap, asRecipientMap);
+    const sorted = mergeAndSortConversations(asSenderMap, asRecipientMap);
+    return await hydrateDecryptedConversations(sorted, safeUid);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'conversations');
   }
@@ -132,10 +173,18 @@ export function subscribeMyConversations(
   const asRecipientMap = new Map<string, Conversation>();
   let senderLoaded = false;
   let recipientLoaded = false;
+  let disposed = false;
+  let epoch = 0;
 
   const emit = () => {
-    if (!senderLoaded && !recipientLoaded) return;
-    onUpdate(mergeAndSortConversations(asSenderMap, asRecipientMap));
+    if ((!senderLoaded && !recipientLoaded) || disposed) return;
+    const currentEpoch = ++epoch;
+    const sorted = mergeAndSortConversations(asSenderMap, asRecipientMap);
+    void hydrateDecryptedConversations(sorted, safeUid).then((hydrated) => {
+      if (!disposed && currentEpoch === epoch) {
+        onUpdate(hydrated);
+      }
+    });
   };
 
   const unsubSender = onSnapshot(
@@ -171,6 +220,7 @@ export function subscribeMyConversations(
   );
 
   return () => {
+    disposed = true;
     unsubSender();
     unsubRecipient();
   };
@@ -181,7 +231,11 @@ export async function fetchTotalUnreadMessagesCount(uid: string): Promise<number
   return list.reduce((sum, conv) => sum + getUnreadCountForUser(conv, uid), 0);
 }
 
-export async function fetchConversationMessages(conversationId: string): Promise<DirectMessage[]> {
+export async function fetchConversationMessages(
+  conversationId: string,
+  viewerUid?: string,
+  conversation?: Conversation | null,
+): Promise<DirectMessage[]> {
   const path = `conversations/${conversationId}/messages`;
   try {
     const q = query(
@@ -190,7 +244,10 @@ export async function fetchConversationMessages(conversationId: string): Promise
       limit(150),
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as DirectMessage);
+    const raw = snap.docs.map((d) => d.data() as DirectMessage);
+    const activeUid = viewerUid || auth.currentUser?.uid || '';
+    if (!activeUid) return raw;
+    return await hydrateDecryptedMessages(raw, activeUid, conversation);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -200,21 +257,42 @@ export function subscribeConversationMessages(
   conversationId: string,
   onUpdate: (messages: DirectMessage[]) => void,
   onError?: (error: unknown) => void,
+  viewerUid?: string,
+  conversation?: Conversation | null,
 ): Unsubscribe {
   const q = query(
     collection(db, 'conversations', conversationId, 'messages'),
     orderBy('createdAt', 'asc'),
     limit(150),
   );
-  return onSnapshot(
+  let disposed = false;
+  let epoch = 0;
+
+  const unsubscribe = onSnapshot(
     q,
     (snap) => {
-      onUpdate(snap.docs.map((d) => d.data() as DirectMessage));
+      const currentEpoch = ++epoch;
+      const raw = snap.docs.map((d) => d.data() as DirectMessage);
+      const activeUid = viewerUid || auth.currentUser?.uid || '';
+      if (!activeUid) {
+        onUpdate(raw);
+        return;
+      }
+      void hydrateDecryptedMessages(raw, activeUid, conversation).then((hydrated) => {
+        if (!disposed && currentEpoch === epoch) {
+          onUpdate(hydrated);
+        }
+      });
     },
     (error) => {
       if (onError) onError(error);
     },
   );
+
+  return () => {
+    disposed = true;
+    unsubscribe();
+  };
 }
 
 export async function startOrSendInquiry(params: {
@@ -279,6 +357,15 @@ export async function startOrSendInquiry(params: {
       return conversationId;
     }
 
+    const encrypted = await encryptConversationPayload({
+      myUid: senderUid,
+      peerUid: recipientUid,
+      conversationId,
+      plaintextBody: cleanBody,
+      conversationSenderUid: senderUid,
+      conversationRecipientUid: recipientUid,
+    });
+
     const messageId = generateId('msg');
     const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
     const batch = writeBatch(db);
@@ -292,7 +379,23 @@ export async function startOrSendInquiry(params: {
       subject: cleanSubject,
       inquiryType: params.inquiryType,
       contextType: params.contextType,
-      lastMessagePreview: cleanBody.slice(0, 300),
+      lastMessagePreview: ENCRYPTED_PLACEHOLDER_PREVIEW,
+      lastMessageCiphertext: encrypted.previewCiphertext,
+      lastMessageIv: encrypted.previewIv,
+      isEncrypted: true,
+      encryptionVersion: encrypted.encryptionVersion,
+      ...(encrypted.senderPublicKeyFingerprint
+        ? { senderPublicKeyFingerprint: encrypted.senderPublicKeyFingerprint }
+        : {}),
+      ...(encrypted.recipientPublicKeyFingerprint
+        ? { recipientPublicKeyFingerprint: encrypted.recipientPublicKeyFingerprint }
+        : {}),
+      ...(encrypted.senderPublicKeyJwk
+        ? { senderPublicKeyJwk: encrypted.senderPublicKeyJwk }
+        : {}),
+      ...(encrypted.recipientPublicKeyJwk
+        ? { recipientPublicKeyJwk: encrypted.recipientPublicKeyJwk }
+        : {}),
       lastMessageSenderUid: senderUid,
       unreadBySender: 0,
       unreadByRecipient: 1,
@@ -315,7 +418,17 @@ export async function startOrSendInquiry(params: {
       authorName: cleanSenderName,
       conversationSenderUid: senderUid,
       conversationRecipientUid: recipientUid,
-      body: cleanBody,
+      body: ENCRYPTED_PLACEHOLDER_BODY,
+      isEncrypted: true,
+      encryptionVersion: encrypted.encryptionVersion,
+      ciphertext: encrypted.bodyCiphertext,
+      iv: encrypted.bodyIv,
+      ...(encrypted.senderPublicKeyJwk
+        ? { senderPublicKeyJwk: encrypted.senderPublicKeyJwk }
+        : {}),
+      ...(encrypted.recipientPublicKeyJwk
+        ? { recipientPublicKeyJwk: encrypted.recipientPublicKeyJwk }
+        : {}),
       createdAt: serverTimestamp(),
     });
 
@@ -324,8 +437,8 @@ export async function startOrSendInquiry(params: {
     void createNotification({
       recipientUid,
       type: 'direct_message',
-      title: `Nouveau message : ${cleanSubject}`.slice(0, 160),
-      message: `${cleanSenderName} vous a envoyé un message : "${cleanBody.slice(0, 140)}"`.slice(0, 600),
+      title: `Nouveau message chiffré : ${cleanSubject}`.slice(0, 160),
+      message: `${cleanSenderName} vous a envoyé un message privé chiffré de bout en bout.`.slice(0, 600),
       link: `/messages?cid=${conversationId}`,
     }).catch(() => undefined);
 
@@ -368,6 +481,17 @@ export async function sendMessageReply(params: {
     : 0;
 
   try {
+    const encrypted = await encryptConversationPayload({
+      myUid: authorUid,
+      peerUid: otherUid,
+      conversationId: conversation.conversationId,
+      plaintextBody: cleanBody,
+      conversationSenderUid: senderUid,
+      conversationRecipientUid: recipientUid,
+      knownSenderJwk: conversation.senderPublicKeyJwk,
+      knownRecipientJwk: conversation.recipientPublicKeyJwk,
+    });
+
     const batch = writeBatch(db);
     batch.set(msgRef, {
       messageId,
@@ -376,11 +500,37 @@ export async function sendMessageReply(params: {
       authorName: cleanAuthor,
       conversationSenderUid: senderUid,
       conversationRecipientUid: recipientUid,
-      body: cleanBody,
+      body: ENCRYPTED_PLACEHOLDER_BODY,
+      isEncrypted: true,
+      encryptionVersion: encrypted.encryptionVersion,
+      ciphertext: encrypted.bodyCiphertext,
+      iv: encrypted.bodyIv,
+      ...(encrypted.senderPublicKeyJwk
+        ? { senderPublicKeyJwk: encrypted.senderPublicKeyJwk }
+        : {}),
+      ...(encrypted.recipientPublicKeyJwk
+        ? { recipientPublicKeyJwk: encrypted.recipientPublicKeyJwk }
+        : {}),
       createdAt: serverTimestamp(),
     });
     batch.update(convRef, {
-      lastMessagePreview: cleanBody.slice(0, 300),
+      lastMessagePreview: ENCRYPTED_PLACEHOLDER_PREVIEW,
+      lastMessageCiphertext: encrypted.previewCiphertext,
+      lastMessageIv: encrypted.previewIv,
+      isEncrypted: true,
+      encryptionVersion: encrypted.encryptionVersion,
+      ...(encrypted.senderPublicKeyFingerprint
+        ? { senderPublicKeyFingerprint: encrypted.senderPublicKeyFingerprint }
+        : {}),
+      ...(encrypted.recipientPublicKeyFingerprint
+        ? { recipientPublicKeyFingerprint: encrypted.recipientPublicKeyFingerprint }
+        : {}),
+      ...(encrypted.senderPublicKeyJwk
+        ? { senderPublicKeyJwk: encrypted.senderPublicKeyJwk }
+        : {}),
+      ...(encrypted.recipientPublicKeyJwk
+        ? { recipientPublicKeyJwk: encrypted.recipientPublicKeyJwk }
+        : {}),
       lastMessageSenderUid: authorUid,
       unreadBySender: nextUnreadBySender,
       unreadByRecipient: nextUnreadByRecipient,
@@ -392,8 +542,8 @@ export async function sendMessageReply(params: {
     void createNotification({
       recipientUid: otherUid,
       type: 'direct_message',
-      title: `Réponse : ${conversation.subject}`.slice(0, 160),
-      message: `${cleanAuthor} : "${cleanBody.slice(0, 140)}"`.slice(0, 600),
+      title: `Nouveau message chiffré : ${conversation.subject}`.slice(0, 160),
+      message: `${cleanAuthor} vous a envoyé un nouveau message privé chiffré.`.slice(0, 600),
       link: `/messages?cid=${conversation.conversationId}`,
     }).catch(() => undefined);
 
@@ -404,7 +554,14 @@ export async function sendMessageReply(params: {
       authorName: cleanAuthor,
       conversationSenderUid: senderUid,
       conversationRecipientUid: recipientUid,
-      body: cleanBody,
+      body: ENCRYPTED_PLACEHOLDER_BODY,
+      decryptedBody: cleanBody,
+      isEncrypted: true,
+      encryptionVersion: encrypted.encryptionVersion,
+      ciphertext: encrypted.bodyCiphertext,
+      iv: encrypted.bodyIv,
+      senderPublicKeyJwk: encrypted.senderPublicKeyJwk,
+      recipientPublicKeyJwk: encrypted.recipientPublicKeyJwk,
       createdAt: new Date(),
     };
   } catch (error) {

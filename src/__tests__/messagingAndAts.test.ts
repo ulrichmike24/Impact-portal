@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const {
   mockGetDoc,
+  mockSetDoc,
+  mockUpdateDoc,
   mockBatchSet,
   mockBatchUpdate,
   mockBatchCommit,
@@ -9,6 +11,8 @@ const {
   mockAuthState,
 } = vi.hoisted(() => ({
   mockGetDoc: vi.fn(),
+  mockSetDoc: vi.fn(),
+  mockUpdateDoc: vi.fn(),
   mockBatchSet: vi.fn(),
   mockBatchUpdate: vi.fn(),
   mockBatchCommit: vi.fn(),
@@ -47,8 +51,8 @@ vi.mock('firebase/firestore', () => ({
   query: vi.fn(),
   where: vi.fn(),
   limit: vi.fn(),
-  setDoc: vi.fn(),
-  updateDoc: vi.fn(),
+  setDoc: (...args: unknown[]) => mockSetDoc(...args),
+  updateDoc: (...args: unknown[]) => mockUpdateDoc(...args),
   deleteDoc: vi.fn(),
   serverTimestamp: vi.fn(() => ({ _type: 'serverTimestamp' })),
   writeBatch: vi.fn(() => ({
@@ -74,6 +78,20 @@ import {
   startOrSendInquiry,
   sendMessageReply,
 } from '../services/messaging/messagingService';
+import {
+  clearMemoryE2eeCache,
+  computeConversationSafetyCode,
+  decryptConversationPreview,
+  decryptMessageText,
+  E2EE_ECDH_VERSION,
+  ENCRYPTED_PLACEHOLDER_BODY,
+  ENCRYPTED_PLACEHOLDER_PREVIEW,
+  encryptConversationPayload,
+  ensureUserMessagingKeys,
+  getCachedNotificationPrefs,
+  saveMessagingNotificationPrefs,
+} from '../services/messaging/e2eeService';
+import { playMessageNotificationSound } from '../utils/notificationSound';
 import { groupApplicationsByStage } from '../components/company/CompanyApplicationsAts';
 import {
   inquirySchema,
@@ -81,13 +99,16 @@ import {
   recruiterNotesSchema,
 } from '../schemas/validation';
 import { ConflictException, PermissionDeniedException, ValidationException } from '../utils/exceptions';
-import type { Conversation, JobApplication } from '../types/domain';
+import type { Conversation, DirectMessage, JobApplication } from '../types/domain';
 
-describe('Messaging Service Helpers, Validation & Atomic Operations', () => {
+describe('Messaging Service Helpers, Validation & Atomic Encrypted Operations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearMemoryE2eeCache();
     mockBatchCommit.mockResolvedValue(undefined);
     mockCreateNotification.mockResolvedValue(undefined);
+    mockSetDoc.mockResolvedValue(undefined);
+    mockUpdateDoc.mockResolvedValue(undefined);
   });
 
   it('builds deterministic symmetric conversation IDs adhering to Firestore ID pattern', () => {
@@ -146,10 +167,11 @@ describe('Messaging Service Helpers, Validation & Atomic Operations', () => {
     expect(recruiterNotesSchema.safeParse({ recruiterNotes: 'Bon profil technique.' }).success).toBe(true);
   });
 
-  it('creates a new conversation + message atomically even if notification fails', async () => {
+  it('creates a new encrypted conversation + message atomically without storing plaintext in Firestore', async () => {
     mockGetDoc.mockResolvedValue({ exists: () => false });
     mockCreateNotification.mockRejectedValue(new Error('notification failed'));
 
+    const secretMessage = 'Bonjour Claire, voici notre budget confidentiel: 42 500 EUR.';
     const cid = await startOrSendInquiry({
       senderUid: 'user_sender',
       senderName: 'Jean Mbarga',
@@ -160,16 +182,31 @@ describe('Messaging Service Helpers, Validation & Atomic Operations', () => {
       contextType: 'profile',
       contextId: 'prof_recipient',
       contextTitle: 'Claire Owona',
-      message: 'Bonjour Claire, nous aimerions collaborer sur un projet.',
+      message: secretMessage,
     });
 
     expect(cid).toBe('user_recipient_user_sender_profile_prof_recipient');
     expect(mockBatchSet).toHaveBeenCalledTimes(2);
     expect(mockBatchCommit).toHaveBeenCalledTimes(1);
     expect(mockCreateNotification).toHaveBeenCalledTimes(1);
+
+    const convWrite = mockBatchSet.mock.calls[0][1] as Record<string, unknown>;
+    const msgWrite = mockBatchSet.mock.calls[1][1] as Record<string, unknown>;
+    expect(convWrite.isEncrypted).toBe(true);
+    expect(convWrite.lastMessagePreview).toBe(ENCRYPTED_PLACEHOLDER_PREVIEW);
+    expect(typeof convWrite.lastMessageCiphertext).toBe('string');
+    expect(typeof convWrite.lastMessageIv).toBe('string');
+    expect(JSON.stringify(convWrite)).not.toContain('42 500 EUR');
+
+    expect(msgWrite.isEncrypted).toBe(true);
+    expect(msgWrite.body).toBe(ENCRYPTED_PLACEHOLDER_BODY);
+    expect(typeof msgWrite.ciphertext).toBe('string');
+    expect(typeof msgWrite.iv).toBe('string');
+    expect(JSON.stringify(msgWrite)).not.toContain('42 500 EUR');
   });
 
-  it('sends a reply atomically and updates unread count without failing on notification error', async () => {
+  it('sends an encrypted reply atomically and updates unread count without failing on notification error', async () => {
+    mockGetDoc.mockResolvedValue({ exists: () => false });
     mockCreateNotification.mockRejectedValue(new Error('notification timeout'));
     const conv: Conversation = {
       conversationId: 'user_recipient_user_sender_profile_prof_recipient',
@@ -180,26 +217,33 @@ describe('Messaging Service Helpers, Validation & Atomic Operations', () => {
       subject: 'Collaboration mission audit',
       inquiryType: 'mission',
       contextType: 'profile',
-      lastMessagePreview: 'Bonjour',
+      lastMessagePreview: ENCRYPTED_PLACEHOLDER_PREVIEW,
       lastMessageSenderUid: 'user_sender',
       unreadBySender: 0,
       unreadByRecipient: 1,
       status: 'open',
     };
 
+    const replyText = 'Bonjour Jean, je suis disponible mardi à 14h.';
     const reply = await sendMessageReply({
       conversation: conv,
       authorUid: 'user_recipient',
       authorName: 'Claire Owona',
-      body: 'Bonjour Jean, je suis disponible cette semaine.',
+      body: replyText,
     });
 
     expect(reply.authorUid).toBe('user_recipient');
     expect(reply.conversationSenderUid).toBe('user_sender');
     expect(reply.conversationRecipientUid).toBe('user_recipient');
+    expect(reply.isEncrypted).toBe(true);
+    expect(reply.body).toBe(ENCRYPTED_PLACEHOLDER_BODY);
+    expect(reply.decryptedBody).toBe(replyText);
     expect(mockBatchSet).toHaveBeenCalledTimes(1);
     expect(mockBatchUpdate).toHaveBeenCalledTimes(1);
     expect(mockBatchCommit).toHaveBeenCalledTimes(1);
+
+    const writtenMsg = mockBatchSet.mock.calls[0][1] as Record<string, unknown>;
+    expect(JSON.stringify(writtenMsg)).not.toContain('mardi à 14h');
   });
 
   it('rejects self-messaging and invalid participant UIDs before hitting Firestore', async () => {
@@ -234,6 +278,145 @@ describe('Messaging Service Helpers, Validation & Atomic Operations', () => {
     const ex = new PermissionDeniedException();
     expect(ex.getUserMessage('fr').toLowerCase()).not.toContain('email vérifié');
     expect(ex.getUserMessage('en').toLowerCase()).not.toContain('verified email');
+  });
+});
+
+describe('End-to-End Encryption (ECDH P-256 + AES-256-GCM) & Sound Helpers', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearMemoryE2eeCache();
+  });
+
+  it('encrypts with ECDH+AES-256-GCM so only sender & recipient can decrypt and third parties fail', async () => {
+    const store = new Map<string, Record<string, unknown>>();
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      const data = store.get(ref.path);
+      return {
+        exists: () => Boolean(data),
+        data: () => data,
+      };
+    });
+    mockSetDoc.mockImplementation(async (ref: { path: string }, data: Record<string, unknown>) => {
+      store.set(ref.path, data);
+    });
+    mockUpdateDoc.mockImplementation(async (ref: { path: string }, patch: Record<string, unknown>) => {
+      const existing = store.get(ref.path) || {};
+      store.set(ref.path, { ...existing, ...patch });
+    });
+
+    const aliceKeys = await ensureUserMessagingKeys('alice_uid');
+    const bobKeys = await ensureUserMessagingKeys('bob_uid');
+    const adminOrEveKeys = await ensureUserMessagingKeys('eve_admin_uid');
+
+    expect(aliceKeys.fingerprint).toHaveLength(32);
+    expect(bobKeys.fingerprint).toHaveLength(32);
+    expect(adminOrEveKeys.fingerprint).not.toBe(aliceKeys.fingerprint);
+
+    // Vault stores wrapped private key, never plaintext private JWK fields
+    const aliceVault = store.get('userKeyVault/alice_uid');
+    expect(aliceVault).toBeDefined();
+    expect(typeof aliceVault?.wrappedPrivateKey).toBe('string');
+    expect(JSON.stringify(aliceVault)).not.toContain('"d":');
+
+    const conversationId = 'alice_uid_bob_uid_profile_p1';
+    const plaintext = 'Rendez-vous confirmé demain à 10h30 🚀 — code confidentiel #8841';
+
+    const bundle = await encryptConversationPayload({
+      myUid: 'alice_uid',
+      peerUid: 'bob_uid',
+      conversationId,
+      plaintextBody: plaintext,
+      conversationSenderUid: 'alice_uid',
+      conversationRecipientUid: 'bob_uid',
+    });
+
+    expect(bundle.encryptionVersion).toBe(E2EE_ECDH_VERSION);
+    expect(bundle.bodyCiphertext).not.toContain('confidentiel');
+    expect(bundle.previewCiphertext).not.toContain('confidentiel');
+
+    const conv: Conversation = {
+      conversationId,
+      senderUid: 'alice_uid',
+      recipientUid: 'bob_uid',
+      senderName: 'Alice',
+      recipientName: 'Bob',
+      subject: 'Contrat',
+      inquiryType: 'mission',
+      contextType: 'profile',
+      lastMessagePreview: ENCRYPTED_PLACEHOLDER_PREVIEW,
+      lastMessageCiphertext: bundle.previewCiphertext,
+      lastMessageIv: bundle.previewIv,
+      isEncrypted: true,
+      encryptionVersion: bundle.encryptionVersion,
+      senderPublicKeyJwk: bundle.senderPublicKeyJwk,
+      recipientPublicKeyJwk: bundle.recipientPublicKeyJwk,
+      lastMessageSenderUid: 'alice_uid',
+      unreadBySender: 0,
+      unreadByRecipient: 1,
+      status: 'open',
+    };
+
+    const msg: DirectMessage = {
+      messageId: 'msg_1',
+      conversationId,
+      authorUid: 'alice_uid',
+      authorName: 'Alice',
+      conversationSenderUid: 'alice_uid',
+      conversationRecipientUid: 'bob_uid',
+      body: ENCRYPTED_PLACEHOLDER_BODY,
+      isEncrypted: true,
+      encryptionVersion: bundle.encryptionVersion,
+      ciphertext: bundle.bodyCiphertext,
+      iv: bundle.bodyIv,
+      senderPublicKeyJwk: bundle.senderPublicKeyJwk,
+      recipientPublicKeyJwk: bundle.recipientPublicKeyJwk,
+    };
+
+    // Bob (recipient) decrypts exact message & preview
+    expect(await decryptMessageText({ myUid: 'bob_uid', message: msg, conversation: conv })).toBe(
+      plaintext,
+    );
+    expect(await decryptConversationPreview(conv, 'bob_uid')).toBe(plaintext);
+
+    // Alice (sender) decrypts her own message & preview
+    expect(await decryptMessageText({ myUid: 'alice_uid', message: msg, conversation: conv })).toBe(
+      plaintext,
+    );
+
+    // Unauthorized 3rd party / super admin cannot decrypt ciphertext
+    const eveResult = await decryptMessageText({
+      myUid: 'eve_admin_uid',
+      message: msg,
+      conversation: conv,
+    });
+    expect(eveResult).not.toBe(plaintext);
+    expect(eveResult).toContain('Message chiffré');
+
+    // Symmetric safety verification code matches for both parties
+    const codeAB = await computeConversationSafetyCode(
+      aliceKeys.publicKeyJwk,
+      bobKeys.publicKeyJwk,
+    );
+    const codeBA = await computeConversationSafetyCode(
+      bobKeys.publicKeyJwk,
+      aliceKeys.publicKeyJwk,
+    );
+    expect(codeAB).toBe(codeBA);
+    expect(codeAB).toMatch(/^\d{4}( \d{4}){5}$/);
+
+    // Notification sound & floating preferences persist cleanly
+    await saveMessagingNotificationPrefs('bob_uid', {
+      soundEnabled: false,
+      floatingAlertsEnabled: true,
+    });
+    expect(getCachedNotificationPrefs('bob_uid')).toEqual({
+      soundEnabled: false,
+      floatingAlertsEnabled: true,
+    });
+
+    // Sound helper never throws even in headless Node test environment
+    await expect(playMessageNotificationSound()).resolves.toBe(false);
   });
 });
 

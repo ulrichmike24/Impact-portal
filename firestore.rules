@@ -507,6 +507,50 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidPublicKeyJwk(jwk) {
+      return jwk is map &&
+        jwk.keys().hasAll(['kty', 'crv', 'x', 'y']) &&
+        jwk.keys().hasOnly(['kty', 'crv', 'x', 'y', 'ext', 'key_ops']) &&
+        jwk.kty == 'EC' &&
+        jwk.crv == 'P-256' &&
+        isNonEmptyString(jwk.x, 20, 120) &&
+        isNonEmptyString(jwk.y, 20, 120);
+    }
+
+    function isValidMessagingPublicKey(data) {
+      return data.keys().hasAll(['uid', 'publicKeyJwk', 'fingerprint', 'keyVersion', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'publicKeyJwk', 'fingerprint', 'keyVersion', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidPublicKeyJwk(data.publicKeyJwk) &&
+        isNonEmptyString(data.fingerprint, 8, 128) &&
+        data.keyVersion is number && data.keyVersion >= 1 && data.keyVersion <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserKeyVault(data) {
+      return data.keys().hasAll([
+          'uid', 'wrappedPrivateKey', 'wrapIv', 'wrapSalt', 'publicKeyJwk',
+          'fingerprint', 'keyVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'wrappedPrivateKey', 'wrapIv', 'wrapSalt', 'publicKeyJwk',
+          'fingerprint', 'keyVersion', 'soundEnabled', 'floatingAlertsEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.wrappedPrivateKey, 16, 4000) &&
+        isNonEmptyString(data.wrapIv, 8, 120) &&
+        isNonEmptyString(data.wrapSalt, 8, 120) &&
+        isValidPublicKeyJwk(data.publicKeyJwk) &&
+        isNonEmptyString(data.fingerprint, 8, 128) &&
+        data.keyVersion is number && data.keyVersion >= 1 && data.keyVersion <= 100 &&
+        (!('soundEnabled' in data) || data.soundEnabled is bool) &&
+        (!('floatingAlertsEnabled' in data) || data.floatingAlertsEnabled is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidConversation(data) {
       return data.keys().hasAll([
           'conversationId', 'senderUid', 'recipientUid', 'senderName', 'recipientName',
@@ -517,7 +561,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'conversationId', 'senderUid', 'recipientUid', 'senderName', 'recipientName',
           'subject', 'inquiryType', 'contextType', 'contextId', 'contextTitle',
-          'lastMessagePreview', 'lastMessageSenderUid', 'unreadBySender',
+          'lastMessagePreview', 'lastMessageCiphertext', 'lastMessageIv',
+          'isEncrypted', 'encryptionVersion', 'senderPublicKeyFingerprint',
+          'recipientPublicKeyFingerprint', 'senderPublicKeyJwk', 'recipientPublicKeyJwk',
+          'lastMessageSenderUid', 'unreadBySender',
           'unreadByRecipient', 'status', 'createdAt', 'updatedAt'
         ]) &&
         isValidCompositeId(data.conversationId) &&
@@ -531,6 +578,14 @@ service cloud.firestore {
         (!('contextId' in data) || isOptionalString(data.contextId, 160)) &&
         (!('contextTitle' in data) || isOptionalString(data.contextTitle, 180)) &&
         isNonEmptyString(data.lastMessagePreview, 1, 300) &&
+        (!('lastMessageCiphertext' in data) || isOptionalString(data.lastMessageCiphertext, 2000)) &&
+        (!('lastMessageIv' in data) || isOptionalString(data.lastMessageIv, 120)) &&
+        (!('isEncrypted' in data) || data.isEncrypted is bool) &&
+        (!('encryptionVersion' in data) || isOptionalString(data.encryptionVersion, 64)) &&
+        (!('senderPublicKeyFingerprint' in data) || isOptionalString(data.senderPublicKeyFingerprint, 128)) &&
+        (!('recipientPublicKeyFingerprint' in data) || isOptionalString(data.recipientPublicKeyFingerprint, 128)) &&
+        (!('senderPublicKeyJwk' in data) || isValidPublicKeyJwk(data.senderPublicKeyJwk)) &&
+        (!('recipientPublicKeyJwk' in data) || isValidPublicKeyJwk(data.recipientPublicKeyJwk)) &&
         isValidId(data.lastMessageSenderUid) &&
         data.unreadBySender is int && data.unreadBySender >= 0 && data.unreadBySender <= 10000 &&
         data.unreadByRecipient is int && data.unreadByRecipient >= 0 && data.unreadByRecipient <= 10000 &&
@@ -546,7 +601,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'messageId', 'conversationId', 'authorUid', 'authorName',
-          'conversationSenderUid', 'conversationRecipientUid', 'body', 'createdAt'
+          'conversationSenderUid', 'conversationRecipientUid', 'body',
+          'isEncrypted', 'encryptionVersion', 'ciphertext', 'iv',
+          'senderPublicKeyJwk', 'recipientPublicKeyJwk', 'createdAt'
         ]) &&
         isValidId(data.messageId) &&
         isValidCompositeId(data.conversationId) &&
@@ -555,6 +612,12 @@ service cloud.firestore {
         isValidId(data.conversationSenderUid) &&
         isValidId(data.conversationRecipientUid) &&
         isNonEmptyString(data.body, 1, 4000) &&
+        (!('isEncrypted' in data) || data.isEncrypted is bool) &&
+        (!('encryptionVersion' in data) || isOptionalString(data.encryptionVersion, 64)) &&
+        (!('ciphertext' in data) || isOptionalString(data.ciphertext, 12000)) &&
+        (!('iv' in data) || isOptionalString(data.iv, 120)) &&
+        (!('senderPublicKeyJwk' in data) || isValidPublicKeyJwk(data.senderPublicKeyJwk)) &&
+        (!('recipientPublicKeyJwk' in data) || isValidPublicKeyJwk(data.recipientPublicKeyJwk)) &&
         data.createdAt is timestamp;
     }
 
@@ -1241,18 +1304,55 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(messageId);
     }
 
-    // Direct Messaging Conversations (Strictly Two-Party Participants or Admin)
+    // Public ECDH Identity Keys for End-to-End Encrypted Messaging (No PII)
+    match /messagingKeys/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(uid) && isOwner(uid) &&
+        isValidMessagingPublicKey(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(uid) && isOwner(uid) &&
+        isValidMessagingPublicKey(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Strictly Owner-Only Private Key Vault & Notification Settings (Even Admins cannot read)
+    match /userKeyVault/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(uid) && isOwner(uid) &&
+        isValidUserKeyVault(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(uid) && isOwner(uid) &&
+        isValidUserKeyVault(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'wrappedPrivateKey', 'wrapIv', 'wrapSalt', 'publicKeyJwk',
+          'fingerprint', 'keyVersion', 'soundEnabled', 'floatingAlertsEnabled', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Direct Messaging Conversations (Strictly Two-Party Participants Only - No Admin Access)
     match /conversations/{conversationId} {
-      allow get: if isValidCompositeId(conversationId) && (
-        (isSignedIn() && (
-          resource == null ||
-          existing().senderUid == request.auth.uid ||
-          existing().recipientUid == request.auth.uid
-        )) ||
-        isAdmin()
+      allow get: if isValidCompositeId(conversationId) && isSignedIn() && (
+        resource == null ||
+        existing().senderUid == request.auth.uid ||
+        existing().recipientUid == request.auth.uid
       );
-      allow list: if (isSignedIn() && (resource.data.senderUid == request.auth.uid || resource.data.recipientUid == request.auth.uid)) ||
-        isBootstrapAdminEmail();
+      allow list: if isSignedIn() && (
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.recipientUid == request.auth.uid
+      );
       allow create: if isSignedIn() && isNotSuspended() && isValidCompositeId(conversationId) && isValidConversation(incoming()) &&
         incoming().conversationId == conversationId &&
         incoming().senderUid == request.auth.uid &&
@@ -1269,40 +1369,37 @@ service cloud.firestore {
         incoming().recipientUid == existing().recipientUid &&
         incoming().contextType == existing().contextType &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          isAdmin() || (
-            (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid) && (
-              (existing().senderUid == request.auth.uid &&
-                incoming().unreadBySender == 0 &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['unreadBySender', 'updatedAt'])) ||
-              (existing().recipientUid == request.auth.uid &&
-                incoming().unreadByRecipient == 0 &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['unreadByRecipient', 'updatedAt'])) ||
-              (incoming().lastMessageSenderUid == request.auth.uid &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastMessageSenderUid', 'unreadBySender', 'unreadByRecipient', 'status', 'updatedAt'])) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-            )
-          )
+        incoming().updatedAt == request.time &&
+        (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid) && (
+          (existing().senderUid == request.auth.uid &&
+            incoming().unreadBySender == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['unreadBySender', 'updatedAt'])) ||
+          (existing().recipientUid == request.auth.uid &&
+            incoming().unreadByRecipient == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['unreadByRecipient', 'updatedAt'])) ||
+          (incoming().lastMessageSenderUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessagePreview', 'lastMessageCiphertext', 'lastMessageIv',
+              'isEncrypted', 'encryptionVersion', 'senderPublicKeyFingerprint',
+              'recipientPublicKeyFingerprint', 'senderPublicKeyJwk', 'recipientPublicKeyJwk',
+              'lastMessageSenderUid', 'unreadBySender', 'unreadByRecipient', 'status', 'updatedAt'
+            ])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
         );
-      allow delete: if isAdmin() && isValidCompositeId(conversationId);
+      allow delete: if false;
 
-      // Subcollection: Immutable Direct Messages (Master Gate + Safe List)
+      // Subcollection: Immutable E2EE Direct Messages (Strictly Two-Party Participants Only)
       match /messages/{messageId} {
-        allow get: if isValidCompositeId(conversationId) && isValidId(messageId) && (
-          (isSignedIn() && (
-            resource == null ||
-            existing().conversationSenderUid == request.auth.uid ||
-            existing().conversationRecipientUid == request.auth.uid
-          )) ||
-          isAdmin()
+        allow get: if isValidCompositeId(conversationId) && isValidId(messageId) && isSignedIn() && (
+          resource == null ||
+          existing().conversationSenderUid == request.auth.uid ||
+          existing().conversationRecipientUid == request.auth.uid
         );
-        allow list: if isAdmin() || (
-          isSignedIn() &&
+        allow list: if isSignedIn() &&
           exists(/databases/$(database)/documents/conversations/$(conversationId)) && (
             get(/databases/$(database)/documents/conversations/$(conversationId)).data.senderUid == request.auth.uid ||
             get(/databases/$(database)/documents/conversations/$(conversationId)).data.recipientUid == request.auth.uid
-          )
-        );
+          );
         allow create: if isSignedIn() && isNotSuspended() && isValidCompositeId(conversationId) && isValidId(messageId) && isValidDirectMessage(incoming()) &&
           incoming().messageId == messageId &&
           incoming().conversationId == conversationId &&
@@ -1313,7 +1410,7 @@ service cloud.firestore {
           incoming().conversationRecipientUid == getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.recipientUid &&
           (request.auth.uid == incoming().conversationSenderUid || request.auth.uid == incoming().conversationRecipientUid);
         allow update: if false;
-        allow delete: if isAdmin() && isValidCompositeId(conversationId) && isValidId(messageId);
+        allow delete: if false;
       }
     }
   }

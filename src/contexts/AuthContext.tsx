@@ -40,6 +40,10 @@ import type { UserAccount, ProfileType } from '../types/domain';
 import { BOOTSTRAP_ADMIN_EMAIL } from '../utils/i18n';
 import { hashAdminPassphrase, verifyAdminPassphrase } from '../utils/adminCrypto';
 import {
+  clearMemoryE2eeCache,
+  ensureUserMessagingKeys,
+} from '../services/messaging/e2eeService';
+import {
   evaluatePasswordStrength,
   isServerAuthAvailable,
   linkGoogleApi,
@@ -269,6 +273,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (!user) {
+        clearMemoryE2eeCache();
         setUserAccount(null);
         setIsAdminDoc(false);
         setAdminDocLoading(false);
@@ -281,6 +286,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setAdminUnlockedUid((prev) => (prev === user.uid ? prev : null));
       setAdminDocLoading(true);
+      void ensureUserMessagingKeys(user.uid).catch(() => undefined);
 
       if (user.emailVerified && typeof user.getIdTokenResult === 'function' && typeof user.getIdToken === 'function') {
         try {

@@ -442,7 +442,7 @@
     },
     "Conversation": {
       "title": "Conversation",
-      "description": "Private two-party conversation thread between verified Impact Connect users.",
+      "description": "Private two-party conversation thread between Impact Connect users with E2EE preview support.",
       "type": "object",
       "properties": {
         "conversationId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -456,6 +456,14 @@
         "contextId": { "type": "string", "maxLength": 160 },
         "contextTitle": { "type": "string", "maxLength": 180 },
         "lastMessagePreview": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "lastMessageCiphertext": { "type": "string", "maxLength": 2000 },
+        "lastMessageIv": { "type": "string", "maxLength": 120 },
+        "isEncrypted": { "type": "boolean" },
+        "encryptionVersion": { "type": "string", "maxLength": 64 },
+        "senderPublicKeyFingerprint": { "type": "string", "maxLength": 128 },
+        "recipientPublicKeyFingerprint": { "type": "string", "maxLength": 128 },
+        "senderPublicKeyJwk": { "type": "object" },
+        "recipientPublicKeyJwk": { "type": "object" },
         "lastMessageSenderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "unreadBySender": { "type": "integer", "minimum": 0, "maximum": 10000 },
         "unreadByRecipient": { "type": "integer", "minimum": 0, "maximum": 10000 },
@@ -467,7 +475,7 @@
     },
     "DirectMessage": {
       "title": "DirectMessage",
-      "description": "Immutable message inside a private two-party conversation thread.",
+      "description": "Immutable end-to-end encrypted message inside a private two-party conversation thread.",
       "type": "object",
       "properties": {
         "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -477,9 +485,48 @@
         "conversationSenderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "conversationRecipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "isEncrypted": { "type": "boolean" },
+        "encryptionVersion": { "type": "string", "maxLength": 64 },
+        "ciphertext": { "type": "string", "maxLength": 12000 },
+        "iv": { "type": "string", "maxLength": 120 },
+        "senderPublicKeyJwk": { "type": "object" },
+        "recipientPublicKeyJwk": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["messageId", "conversationId", "authorUid", "authorName", "conversationSenderUid", "conversationRecipientUid", "body", "createdAt"]
+    },
+    "MessagingPublicKey": {
+      "title": "MessagingPublicKey",
+      "description": "Public ECDH P-256 identity key for a user enabling end-to-end encrypted messaging.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publicKeyJwk": { "type": "object" },
+        "fingerprint": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "keyVersion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "publicKeyJwk", "fingerprint", "keyVersion", "createdAt", "updatedAt"]
+    },
+    "UserKeyVault": {
+      "title": "UserKeyVault",
+      "description": "Strictly owner-only encrypted private key vault and notification settings for cross-device persistence.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "wrappedPrivateKey": { "type": "string", "minLength": 16, "maxLength": 4000 },
+        "wrapIv": { "type": "string", "minLength": 8, "maxLength": 120 },
+        "wrapSalt": { "type": "string", "minLength": 8, "maxLength": 120 },
+        "publicKeyJwk": { "type": "object" },
+        "fingerprint": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "keyVersion": { "type": "number" },
+        "soundEnabled": { "type": "boolean" },
+        "floatingAlertsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "wrappedPrivateKey", "wrapIv", "wrapSalt", "publicKeyJwk", "fingerprint", "keyVersion", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -505,7 +552,9 @@
     "/verificationRequests/{requestId}": { "schema": { "$ref": "#/entities/VerificationRequest" }, "description": "Profile and company verification requests." },
     "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs." },
     "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Contact form messages." },
-    "/conversations/{conversationId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Private direct messaging conversations." },
-    "/conversations/{conversationId}/messages/{messageId}": { "schema": { "$ref": "#/entities/DirectMessage" }, "description": "Immutable direct messages inside a conversation." }
+    "/conversations/{conversationId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Private two-party direct messaging conversations." },
+    "/conversations/{conversationId}/messages/{messageId}": { "schema": { "$ref": "#/entities/DirectMessage" }, "description": "Immutable E2EE direct messages inside a conversation." },
+    "/messagingKeys/{uid}": { "schema": { "$ref": "#/entities/MessagingPublicKey" }, "description": "Public ECDH identity keys for encrypted messaging." },
+    "/userKeyVault/{uid}": { "schema": { "$ref": "#/entities/UserKeyVault" }, "description": "Strictly owner-only encrypted private messaging key vault and notification preferences." }
   }
 }

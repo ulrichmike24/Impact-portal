@@ -323,6 +323,36 @@ export type InquiryType = 'recruitment' | 'mission' | 'advisory' | 'partnership'
 
 export type ConversationContextType = 'profile' | 'service' | 'company' | 'application';
 
+export interface PublicKeyJwk {
+  kty: 'EC';
+  crv: 'P-256';
+  x: string;
+  y: string;
+}
+
+export interface MessagingPublicKey {
+  uid: string;
+  publicKeyJwk: PublicKeyJwk;
+  fingerprint: string;
+  keyVersion: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserKeyVault {
+  uid: string;
+  wrappedPrivateKey: string;
+  wrapIv: string;
+  wrapSalt: string;
+  publicKeyJwk: PublicKeyJwk;
+  fingerprint: string;
+  keyVersion: number;
+  soundEnabled?: boolean;
+  floatingAlertsEnabled?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface Conversation {
   conversationId: string;
   senderUid: string;
@@ -335,6 +365,15 @@ export interface Conversation {
   contextId?: string;
   contextTitle?: string;
   lastMessagePreview: string;
+  lastMessageCiphertext?: string;
+  lastMessageIv?: string;
+  isEncrypted?: boolean;
+  encryptionVersion?: string;
+  senderPublicKeyFingerprint?: string;
+  recipientPublicKeyFingerprint?: string;
+  senderPublicKeyJwk?: PublicKeyJwk;
+  recipientPublicKeyJwk?: PublicKeyJwk;
+  decryptedPreview?: string;
   lastMessageSenderUid: string;
   unreadBySender: number;
   unreadByRecipient: number;
@@ -351,6 +390,13 @@ export interface DirectMessage {
   conversationSenderUid: string;
   conversationRecipientUid: string;
   body: string;
+  isEncrypted?: boolean;
+  encryptionVersion?: string;
+  ciphertext?: string;
+  iv?: string;
+  senderPublicKeyJwk?: PublicKeyJwk;
+  recipientPublicKeyJwk?: PublicKeyJwk;
+  decryptedBody?: string;
   createdAt?: unknown;
 }
 

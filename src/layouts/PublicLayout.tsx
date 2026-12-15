@@ -15,7 +15,10 @@ import { useAuth } from '../contexts/AuthContext';
 import { GlobalHeaderSearch } from '../components/search/GlobalHeaderSearch';
 import { getPrimaryDashboardPath } from '../utils/accountRouting';
 import { getInitials } from '../utils/helpers';
-import { fetchTotalUnreadMessagesCount } from '../services/messaging/messagingService';
+import {
+  getUnreadCountForUser,
+  subscribeMyConversations,
+} from '../services/messaging/messagingService';
 import { fetchMyNotifications } from '../services/jobs/jobService';
 
 export const PublicLayout: React.FC = () => {
@@ -72,20 +75,41 @@ export const PublicLayout: React.FC = () => {
   useEffect(() => {
     if (!isAuthenticated || !firebaseUser) {
       setUnreadMessages(0);
+      return;
+    }
+    let active = true;
+    const unsubscribe = subscribeMyConversations(
+      firebaseUser.uid,
+      (list) => {
+        if (!active) return;
+        const count = list.reduce(
+          (sum, conv) => sum + getUnreadCountForUser(conv, firebaseUser.uid),
+          0,
+        );
+        setUnreadMessages(count);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [isAuthenticated, firebaseUser]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !firebaseUser) {
       setUnreadNotifications(0);
       return;
     }
     let active = true;
-    Promise.all([
-      fetchTotalUnreadMessagesCount(firebaseUser.uid).catch(() => 0),
-      fetchMyNotifications(firebaseUser.uid)
-        .then((list) => list.filter((n) => !n.read).length)
-        .catch(() => 0),
-    ]).then(([msgs, notifs]) => {
-      if (!active) return;
-      setUnreadMessages(msgs);
-      setUnreadNotifications(notifs);
-    });
+    fetchMyNotifications(firebaseUser.uid)
+      .then((list) => {
+        if (!active) return;
+        setUnreadNotifications(list.filter((n) => !n.read).length);
+      })
+      .catch(() => {
+        if (active) setUnreadNotifications(0);
+      });
     return () => {
       active = false;
     };

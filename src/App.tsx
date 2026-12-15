@@ -42,6 +42,7 @@ import { CompanyDashboardPage } from './pages/company/CompanyDashboardPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { MessagesInboxPage } from './components/messaging/MessagesInboxPage';
+import { GlobalMessageNotifier } from './components/messaging/GlobalMessageNotifier';
 
 function MessagesSpaceRedirect() {
   const { firebaseUser, userAccount, loading } = useAuth();
@@ -84,6 +85,7 @@ export default function App() {
           <ToastProvider>
             <BrowserRouter>
               <AdminSessionAutoLock />
+              <GlobalMessageNotifier />
               <Routes>
               {/* Public Portal & Open Directories */}
               <Route element={<PublicLayout />}>

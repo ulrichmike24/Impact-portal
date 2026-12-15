@@ -27,7 +27,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { fetchTotalUnreadMessagesCount } from '../services/messaging/messagingService';
+import {
+  getUnreadCountForUser,
+  subscribeMyConversations,
+} from '../services/messaging/messagingService';
 import { fetchMyNotifications } from '../services/jobs/jobService';
 
 export type DashboardSpace = 'professional' | 'entrepreneur' | 'company' | 'admin';
@@ -62,18 +65,43 @@ export const DashboardLayout: React.FC<{
   }, [activeSpace, lockAdminSession]);
 
   useEffect(() => {
-    if (!firebaseUser || activeSpace === 'admin') return;
+    if (!firebaseUser || activeSpace === 'admin') {
+      setUnreadMessages(0);
+      return;
+    }
     let active = true;
-    Promise.all([
-      fetchTotalUnreadMessagesCount(firebaseUser.uid).catch(() => 0),
-      fetchMyNotifications(firebaseUser.uid)
-        .then((list) => list.filter((n) => !n.read).length)
-        .catch(() => 0),
-    ]).then(([msgCount, notifCount]) => {
-      if (!active) return;
-      setUnreadMessages(msgCount);
-      setUnreadNotifications(notifCount);
-    });
+    const unsubscribe = subscribeMyConversations(
+      firebaseUser.uid,
+      (list) => {
+        if (!active) return;
+        const msgCount = list.reduce(
+          (sum, conv) => sum + getUnreadCountForUser(conv, firebaseUser.uid),
+          0,
+        );
+        setUnreadMessages(msgCount);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [firebaseUser, activeSpace]);
+
+  useEffect(() => {
+    if (!firebaseUser || activeSpace === 'admin') {
+      setUnreadNotifications(0);
+      return;
+    }
+    let active = true;
+    fetchMyNotifications(firebaseUser.uid)
+      .then((list) => {
+        if (!active) return;
+        setUnreadNotifications(list.filter((n) => !n.read).length);
+      })
+      .catch(() => {
+        if (active) setUnreadNotifications(0);
+      });
     return () => {
       active = false;
     };

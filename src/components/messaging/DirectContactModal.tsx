@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { X, Send, CheckCircle2, MessageSquare } from 'lucide-react';
+import { X, Send, CheckCircle2, MessageSquare, Lock } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -266,6 +266,15 @@ export const DirectContactModal: React.FC<{
               </div>
 
               {error && <div className="text-xs font-medium text-red-700">{error}</div>}
+
+              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-50/80 border border-emerald-200/80 text-xs text-emerald-900">
+                <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span>
+                  {lang === 'fr'
+                    ? 'Échange chiffré de bout en bout : seuls vous et le destinataire pourrez lire ce message.'
+                    : 'End-to-end encrypted: only you and the recipient can read this message.'}
+                </span>
+              </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
